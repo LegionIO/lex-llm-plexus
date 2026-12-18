@@ -1,0 +1,73 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Scripted model endpoints, a read-only soil fixture, real LegionIO tasks and MCP.
+$LOAD_PATH.unshift(File.expand_path('../spec', __dir__))
+require 'spec_helper'
+require 'support/offline_inventory'
+require 'support/task_pipeline'
+
+class SoilReading
+  def self.call(**)
+    { soil: ARGV.fetch(0, 'wet') }
+  end
+end
+
+def scripted_answer(messages:, model:, tools:, **)
+  abort 'The native catalog did not include the soil fixture.' unless tools.key?(:read_soil)
+
+  if messages.last.role == :tool
+    reading = Legion::JSON.load(messages.last.content).fetch(:soil)
+    text = reading == 'wet' ? 'Skip watering.' : 'Start a timed run.'
+    return Legion::Extensions::Llm::Canonical::Response.build(model: model, text: text, stop_reason: :end_turn)
+  end
+
+  if model == 'sensor'
+    observed = Legion::JSON.load(messages.last.content.lines.last).first
+    abort 'Missing first observation.' unless observed[:name] == 'read_soil'
+    abort 'Unexpected observation.' unless Legion::JSON.load(observed[:text])[:soil] == ARGV.fetch(0, 'wet')
+    puts 'The second seat received the first observation and requested its own reading.'
+  end
+
+  call = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'read_soil', arguments: {})
+  Legion::Extensions::Llm::Canonical::Response.build(model: model, tool_calls: [call], stop_reason: :tool_use)
+end
+
+def run_demo(seats:, **)
+  registry = Legion::Settings::Extensions
+  abort 'A read_soil tool is already registered.' if registry.find_tool('read_soil')
+
+  registry.register_tool(
+    'read_soil', description: 'Read simulated soil moisture.', tool_class: SoilReading,
+                 input_schema: { type: 'object', properties: {}, additionalProperties: false }
+  )
+  Legion::Settings.with_overlay(extensions: { llm: { plexus: { observation_tools: ['read_soil'] } } }) do
+    PlexusTaskPipeline.open do |pipeline|
+      pipeline.run(runner: :converse, function: :converse,
+                   args: { seed: 'Should the sprinkler start?', participants: seats, max_turns: 2 })
+    end
+  end
+ensure
+  registry.unregister_tool('read_soil') if registry.find_tool('read_soil')&.fetch(:tool_class) == SoilReading
+end
+
+abort 'Select wet or dry.' unless %w[wet dry].include?(ARGV.fetch(0, 'wet')) && ARGV.size <= 1
+seats = %w[timer sensor].map { |id| { id: id, provider: :offline, instance: id, model: id } }
+inventory = PlexusOfflineInventory.new
+report = inventory.with_inventory do
+  seats.each do |seat|
+    inventory.publish(**seat, tools: true) { |**call| scripted_answer(**call) }
+  end
+  run_demo(seats: seats)
+end
+
+final = report.fetch(:branches).first
+abort 'The native conversation did not complete.' unless final && final[:turns] == 2
+abort 'Expected a request and a tool continuation per seat.' unless inventory.calls.size == 4
+expected = ARGV.fetch(0, 'wet') == 'wet' ? 'Skip watering.' : 'Start a timed run.'
+puts 'Plexus | scripted providers and a shared registered tool on the LegionIO Lite task pipeline'
+final[:transcript].each do |turn|
+  abort 'Unexpected answer.' unless turn[:content] == expected
+  puts "#{turn[:producer]} | #{turn[:observations].first[:text]} | #{turn[:content]}"
+end
+puts "Turn task IDs | #{final[:dispatches].map { |receipt| receipt[:task_id] }.join(' -> ')}"

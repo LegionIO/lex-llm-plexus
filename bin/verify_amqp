@@ -1,0 +1,27 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Run in a fresh process. The host owns discovery, actor pools and delivery.
+# The broker is throwaway, the task database is private and all providers are scripted.
+require 'fileutils'
+$LOAD_PATH.unshift(File.expand_path('../spec', __dir__))
+require 'support/disposable_broker'
+
+abort 'Usage: bundle exec ruby bin/verify_amqp [--disabled]' unless [[], ['--disabled']].include?(ARGV)
+enabled = ARGV.empty?
+scratch = File.expand_path('../tmp', __dir__)
+FileUtils.mkdir_p(scratch)
+Dir.mktmpdir('plexus-amqp-', scratch) do |directory|
+  ENV['HOME'] = directory
+  ENV['LEGION_DNS_BOOTSTRAP'] = 'false'
+  ENV.delete('LEGION_MODE')
+  require 'support/amqp_host'
+  PlexusDisposableBroker.new(directory: directory).run do |broker|
+    PlexusAmqpHost.new(directory: directory, broker: broker, enabled: enabled).verify!
+  end
+end
+if enabled
+  puts 'RabbitMQ verified three subscriptions, six comparison tasks, eight review tasks, four signed Fleet requests and two broker submissions.'
+else
+  puts 'RabbitMQ verified no Plexus subscriptions when explicitly disabled.'
+end

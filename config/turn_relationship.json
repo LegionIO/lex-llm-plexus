@@ -1,0 +1,7 @@
+{
+  "active": true,
+  "allow_new_chains": true,
+  "conditions": "{\"all\":[{\"fact\":\"args.continue\",\"operator\":\"is_true\"}]}",
+  "engine": "jsonpath",
+  "transformation": "args.next_turn"
+}

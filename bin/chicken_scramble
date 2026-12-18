@@ -1,0 +1,99 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Local test harness. Tasker, Conditioner, Transformer and the Plexus turn actor
+# own all scheduling. Only the two provider instances return scripted replies.
+require 'optparse'
+
+seed = 'Should a sprinkler run on a timer or a soil sensor?'
+lines = [
+  'Use a timer. It works even if the sensor goes offline.',
+  'Use a sensor. A timer waters wet soil after rain.',
+  'The timer can also cap a run at ten minutes.',
+  'A sensor can skip a run entirely.',
+  'Keep the timer and let the sensor veto a scheduled run.',
+  'A sensor stuck on wet would veto every run.',
+  'Alert on suspicious readings and keep a manual override.',
+  'Test the rain veto, the time limit and the manual override.',
+  'A manual run must also expire after ten minutes.',
+  'Agreed. Add a stuck-sensor test with a timed manual run.'
+]
+turns = 8
+cut = nil
+parsed = ARGV.options do |parser|
+  parser.banner = 'Usage: bundle exec ruby bin/chicken_scramble [--turns N] [--after N]'
+  parser.separator 'Run an offline sprinkler comparison in LegionIO Lite with an in-memory task database.'
+  parser.on('--turns N', Integer, "Turns in each branch (2..#{lines.size}, default #{turns})") { |n| turns = n }
+  parser.on('--after N', Integer, 'Shared opening turns (default half the turns, rounded down)') { |n| cut = n }
+  parser.on('-h', '--help', 'Show this help') do
+    puts parser
+    exit
+  end
+  parser.parse!
+end
+abort ARGV.options.to_s unless parsed && parsed.empty?
+abort "--turns must be between 2 and #{lines.size}" unless turns.between?(2, lines.size)
+cut ||= turns / 2
+abort "--after must be between 1 and #{turns - 1}" unless cut.between?(1, turns - 1)
+
+$LOAD_PATH.unshift(File.expand_path('../spec', __dir__))
+require 'spec_helper'
+require 'support/offline_inventory'
+require 'support/task_pipeline'
+
+seats = [
+  { id: :a, provider: :offline, model: 'fixture', instance: 'timer' },
+  { id: :b, provider: :offline, model: 'fixture', instance: 'sensor' }
+]
+args = { seed: seed, participants: seats, max_turns: turns, scramble_after: cut }
+inventory = PlexusOfflineInventory.new
+views = {}
+report = inventory.with_inventory do
+  seats.each do |seat|
+    inventory.publish(**seat) do |instance:, model:, messages:, **|
+      history = messages.reject { |m| m.role == :system || m.content == seed }
+      views[instance] = history if history.size == cut
+      Legion::Extensions::Llm::Canonical::Response.build(
+        model: model, text: lines.fetch(history.size), stop_reason: :end_turn
+      )
+    end
+  end
+  PlexusTaskPipeline.open { |pipeline| pipeline.run(runner: :converse, function: :compare, args: args) }
+end
+
+tasks = report.fetch(:tasks)
+branches = report.fetch(:branches).sort_by { |result| result.fetch(:branch) }
+abort 'Expected two completed branches' unless branches.map { |r| r[:branch] } == %w[control scrambled]
+control, scrambled = branches
+abort 'Opening history changed' unless control[:transcript].take(cut) == scrambled[:transcript].take(cut)
+abort 'Opening was repeated' unless inventory.calls.size == (2 * turns) - cut
+abort 'Expected different speakers after the fork' unless views.size == 2
+
+fork = tasks.find { |task| task[:status] == 'task.multiplied' }
+abort 'Expected a native fork' unless fork && tasks.count { |task| task[:parent_id] == fork[:id] } == 2
+
+puts 'Chicken Scramble | LegionIO Lite | scripted providers'
+puts seed
+puts "Task #{fork[:id]} forked at turn #{cut}. The two branches used #{inventory.calls.size} calls total."
+branches.each do |branch|
+  speaker = branch[:dispatches].fetch(cut)
+  instance = speaker.fetch(:route).fetch(:instance)
+  actors = branch[:transcript].map { |turn| turn[:producer].upcase }
+  puts "\n#{branch[:branch].capitalize}    #{actors.take(cut).join(' ')} | #{actors.drop(cut).join(' ')}"
+  puts "Task #{speaker[:task_id]}    Seat #{speaker[:seat].upcase} (#{instance}) sees the opening as"
+  views.fetch(instance).each_with_index do |message, index|
+    author = branch[:transcript].fetch(index).fetch(:producer)
+    own = author == speaker[:seat]
+    own = !own if branch[:branch] == 'scrambled'
+    expected = own ? :assistant : :user
+    abort 'Unexpected projected role' unless message.role == expected
+
+    puts "  #{message.role.to_s.ljust(9)}  #{message.content}  [originally #{author.upcase}]"
+  end
+end
+
+deliveries = report[:events].filter_map do |event|
+  event[:runner_class].split('::').last if event[:event] == 'ingress.received'
+end.tally
+puts "\nNative runner deliveries"
+deliveries.each { |name, count| puts "  #{name.ljust(16)} #{count}" }

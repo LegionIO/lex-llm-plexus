@@ -1,0 +1,66 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Script only the providers. The Lite runtime owns delegation, task IDs and resumption.
+$LOAD_PATH.unshift(File.expand_path('../spec', __dir__))
+require 'spec_helper'
+require 'support/offline_inventory'
+require 'support/task_pipeline'
+require 'support/review_scenario'
+require 'support/fleet_fixture'
+
+abort 'Usage: bundle exec ruby bin/nested_review [--fleet]' unless [[], ['--fleet']].include?(ARGV)
+fleet = ARGV == ['--fleet']
+inventory = PlexusOfflineInventory.new
+report = inventory.with_inventory do
+  args = PlexusReviewScenario.publish!(inventory: inventory, fleet: fleet)
+  Legion::Settings.with_overlay(extensions: { llm: { plexus: { deathmatch_turns: 2 } } }) do
+    PlexusTaskPipeline.open do |pipeline|
+      PlexusFleetFixture.open(provider: :offline) do |wire|
+        result = pipeline.run(runner: :converse, function: :converse, args: args)
+        expected = fleet ? %w[timer-a timer-a timer-a timer-b] : []
+        abort 'Unexpected Fleet traffic.' unless wire.requests.map { |row| row[:model] } == expected
+        abort 'Missing signed Fleet requests.' unless wire.requests.all? { |row| row[:signed] }
+        result
+      end
+    end
+  end
+end
+
+root = report[:root][:task_id]
+jobs = report[:tasks].select { |row| row[:status] == 'task.completed' && row[:master_id] == root && row[:id] != root }
+calls = inventory.calls
+abort 'Expected eight linked jobs and ten provider calls.' unless jobs.size == 8 && calls.size == 10
+final = report.fetch(:branches).first
+abort 'Missing final answer.' unless final[:success] && final[:turns] == 2 && final[:continue] == false
+abort 'Private result leaked.' if Legion::JSON.dump(final).match?(/cutoff|Twelve|minutes|Private review evidence/)
+middle, leaf = calls.values_at(2, 4).map { |call| call[:messages].map(&:content).join }
+abort 'Outer question crossed the boundary.' unless middle.include?(PlexusReviewScenario::QUESTIONS['garden-a']) && !middle.include?('rose garden')
+abort 'Leaf inherited broader context.' unless leaf.include?(PlexusReviewScenario::QUESTIONS['timer-a']) && !leaf.match?(/rose garden|cutoff/)
+abort 'Leaf evidence leaked across levels.' if calls[8][:messages].last.content.include?('Twelve exceeds ten')
+abort 'Leaf can delegate again.' if calls[4][:tools]&.key?(PlexusReviewScenario::TOOL.to_sym)
+peer = calls.last[:messages].last
+abort 'Peer received more than the public reply.' unless peer.role == :user && peer.content == 'Stop the sprinkler.'
+
+puts "Nested review | LegionIO Lite | scripted providers | root task #{root}"
+tool = calls.first.fetch(:tools).fetch(PlexusReviewScenario::TOOL.to_sym)
+puts "Tool visible to the model | #{tool.name}"
+puts tool.description
+puts "fleet | #{tool.parameters.dig(:properties, :fleet, :description)}"
+PlexusReviewScenario::QUESTIONS.values.each_with_index { |question, index| puts "Task #{jobs[index][:id]} asked | #{question}" }
+[2, 1].each_with_index do |depth, index|
+  completion = jobs.fetch(3 + (index * 2))
+  resumed = jobs.fetch(4 + (index * 2))
+  receipt = completion[:results][:review]
+  abort 'Missing review receipt.' unless receipt
+  abort 'Unexpected review.' unless receipt[:depth] == depth && receipt[:outcome] == 'agreement'
+  abort 'Wrong caller.' unless receipt[:request_task_id] == jobs[depth - 1][:id]
+  evidence = calls.fetch(6 + (index * 2))[:messages].last.content
+  abort 'Missing review evidence.' unless evidence.include?(depth == 2 ? 'Twelve exceeds ten' : 'The cutoff applies')
+  abort 'Wrong resume lineage.' unless resumed[:parent_id] == completion[:id]
+  puts "Task #{completion[:id]} finished depth #{depth} via #{receipt[:fleet] ? 'Fleet' : 'direct'} | " \
+       "request #{receipt[:request_task_id]} resumed as task #{resumed[:id]}"
+end
+puts "Peer input | #{peer.content}"
+puts "Peer reply | #{final[:transcript].last[:content]}"
+puts "Verified #{jobs.size} child tasks, #{calls.size} provider calls, and two private resumptions."

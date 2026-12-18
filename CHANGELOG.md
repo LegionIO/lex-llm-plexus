@@ -1,0 +1,53 @@
+# Changelog
+
+## [0.4.0] - Unreleased
+
+- Use ordinary subscription actors. Let host policy authorize runner execution
+  and inference independently, with no service roles supplied by Plexus.
+- Add an optional Boolean `fleet` to conversations, comparisons, deathmatches and the
+  private review tool. Describe the default, choice of route and review handoff in the
+  provider-visible tool definition.
+- Preserve each requested route through native task continuations and branches. Verify
+  actual dispatch receipts and reject unavailable routes. Nested reviews choose their
+  own route and resume their callers on the original route.
+- Exercise signed Fleet requests and replies with `bin/nested_review --fleet`.
+
+## [0.3.0] - Unreleased
+
+- Run conversations and reviews as LegionIO tasks. Entry runners return the first input.
+  Tasker, Conditioner and Transformer deliver each subsequent turn through subscriptions.
+- Fork comparison branches with native task multiplication. Persist each branch result
+  independently, with the original task IDs and one shared prefix.
+- Use the stock inference executor, RBAC, provider inventory and host tool registry.
+  Only approved, verified observations are copied into the shared transcript.
+- Schedule nested reviews through the same relationships. Resume the requesting seat
+  from its recorded task and restrict the advice to that seat's next request.
+- Store each public answer once and carry task IDs into later turns. Read a terminal
+  branch through the paged `Converse.history` runner.
+- Require explicit enablement. Let the host attach Core during extension discovery to
+  keep LLM preloading separate from subscription startup.
+- Verify native registration, task migrations, API requests and subscriptions through
+  Lite and a disposable RabbitMQ node. Keep test fixtures under `spec/` and `bin/`.
+
+## [0.2.0] - Superseded local prototype
+
+- Run bounded two-seat and multi-seat conversations with validated routes, immutable public
+  turns, deterministic perspective rendering and optional neutral reviewer labels.
+- Swap earlier authorship at a turn boundary, substitute a model for one turn or a seat's
+  remaining turns, and compare control and scrambled continuations from one shared prefix.
+- Record per-turn request and route evidence apart from the transcript. Reject unrequested
+  tools, private content, unpinned models and mismatched replies at the inference boundary.
+- Let trusted callers grant a shared local tool catalog. Carry recorded observations across
+  seats while keeping the tool exchange inside the acting turn.
+- Add bounded private yes/no reviews, callable directly or as a model-initiated tool. Make
+  nesting explicit per reviewer pair and count each review once against a shared budget.
+  Return the positions to the caller and distinguish disagreement from abstention.
+- Exercise the in-process router and executor against offline providers with deterministic
+  sprinkler examples. Package the runtime independently of the Git index.
+
+## [0.1.0] - 2026-08-13
+
+- Initial `lex-llm-plexus` scaffold: cross-lineage model-to-model orchestration extension for the
+  LegionIO LLM subsystem (codename: Chicken Scramble). Consumer extension (`llm_required? → true`),
+  namespace `Legion::Extensions::Llm::Plexus`, sibling to `lex-llm-ledger`. Gem skeleton only — no
+  runtime orchestration behavior yet.

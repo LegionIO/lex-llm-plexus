@@ -1,0 +1,27 @@
+inherit_gem:
+  rubocop-legion: config/lex.yml
+
+plugins:
+  - rubocop-rake
+  - rubocop-rspec
+
+AllCops:
+  Exclude:
+    - ".ci-dependencies/**/*"
+    - "tmp/**/*"
+
+Metrics/ParameterLists:
+  CountKeywordArgs: false
+
+# The perspective table names the two participating models l1 and l2.
+RSpec/IndexedLet:
+  Enabled: false
+RSpec/MultipleMemoizedHelpers:
+  Enabled: false
+RSpec/MultipleExpectations:
+  Enabled: false
+RSpec/ExampleLength:
+  Enabled: false
+Layout/LineLength:
+  Exclude:
+    - spec/**/*

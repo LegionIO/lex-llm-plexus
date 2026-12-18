@@ -1,0 +1,13 @@
+/.bundle/
+/.ci-dependencies/
+/coverage/
+/pkg/
+/tmp/
+Gemfile.lock
+*.gem
+
+.rspec_status*
+.env
+.claude
+AGENTS.md
+CLAUDE.md

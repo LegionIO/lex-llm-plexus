@@ -1,0 +1,47 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
+  let(:seed) { 'Measure the soil before watering.' }
+  let(:participants) do
+    [{ id: :a, model: 'timer', provider: :fixture }, { id: :b, model: 'sensor', provider: :fixture }]
+  end
+
+  def start(**)
+    described_class.converse(seed: seed, participants: participants, **)
+  end
+
+  it 'prepares serializable arguments for the first child without executing any model' do
+    allow(Legion::LLM::Inference::Executor).to receive(:new).and_call_original
+    result = start
+    expect(Legion::LLM::Inference::Executor).not_to have_received(:new)
+    expect(result).to include(success: true, continue: true, turns: 0)
+    state = Legion::JSON.load(Legion::JSON.dump(result)).fetch(:next_turn).fetch(:plexus)
+    expect(state[:session]).to include(seed: seed, mode: 'find_a_solution', max_turns: 10, id: result[:run_id])
+    expect(state).to include(branch: 'single', turn_task_ids: [])
+    expect(state[:session][:participants].map { |seat| seat[:id] }).to eq(%w[a b])
+  end
+
+  it 'takes defaults and limits only from the Plexus extension settings' do
+    Legion::Settings.with_overlay(extensions: { llm: { plexus: { max_turns: 3, turn_limit: 4, temperature: 0.2, max_tokens: 178 } } }) do
+      session = start.fetch(:next_turn).fetch(:plexus).fetch(:session)
+      expect(session).to include(max_turns: 3)
+      expect(session[:metadata]).to include(temperature: 0.2, max_tokens: 178)
+      expect { start(max_turns: 5) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
+    end
+  end
+
+  it 'never forwards task metadata or arbitrary tool and executor arguments as conversation state' do
+    result = start(task_id: 100, tools: ['shell'], executor_runner: 'foreign', caller: { roles: [:admin] })
+    expect(Legion::JSON.dump(result)).not_to match(/"task_id"|shell|foreign|admin|caller/)
+  end
+
+  it 'rejects invalid seats and interventions before publishing any state' do
+    [{ participants: [] }, { participants: [participants.first, participants.first] },
+     { max_turns: 0 }, { scramble_after: 0 }, { scramble_after: 10 },
+     { mode: 'made_up' }, { substitutions: [{ turn: 1, provider: 'missing' }] }].each do |entry|
+      expect { start(**entry) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
+    end
+  end
+end

@@ -1,0 +1,67 @@
+# frozen_string_literal: true
+
+require 'legion/extensions/helpers/lex'
+require 'legion/extensions/definitions'
+require 'legion/extensions/llm/plexus/helpers/inputs'
+require 'legion/extensions/llm/plexus/helpers/turn_input'
+
+module Legion
+  module Extensions
+    module Llm
+      module Plexus
+        module Runners
+          # Entry tasks only prepare the first turn. Tasker owns each continuation.
+          module Converse
+            include Legion::Extensions::Helpers::Lex
+            extend Legion::Extensions::Definitions
+
+            definition :converse, mcp_exposed: false,
+                                  desc:        'Start a model conversation. Use direct replies by default or fleet=true for shared workers.',
+                                  inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
+                                    properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::CONVERSATION, required: %w[seed participants]
+                                  )
+            definition :compare, mcp_exposed: false,
+                                 desc:        'Compare unchanged and swapped authorship. Use direct calls or fleet=true for both branches.',
+                                 inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
+                                   properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::OPENING.merge(
+                                     participants: Legion::Extensions::Llm::Plexus::Helpers::Inputs::PAIR
+                                   ), required: %w[seed participants scramble_after]
+                                 )
+            definition :history, mcp_exposed: false, idempotent: true, desc: 'Read a page of public turns from a terminal branch.'
+
+            def converse(seed:, participants:, mode: nil, max_turns: nil, scramble_after: nil,
+                         attribution: nil, substitutions: [], reviewers: nil, fleet: false, **)
+              Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
+                config: settings, seed: seed, participants: participants, mode: mode, max_turns: max_turns,
+                scramble_after: scramble_after, attribution: attribution, substitutions: substitutions, reviewers: reviewers, fleet: fleet
+              )
+            end
+
+            # Reading a terminal branch is an ordinary runner with no outgoing relationship.
+            def history(run_id:, terminal_id:, offset: 0, limit: nil, **)
+              return { success: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
+
+              count = limit.nil? ? settings[:turn_limit] : limit
+              branch = Legion::Extensions::Llm::Plexus::Helpers::History.page(
+                run_id: run_id, terminal_id: terminal_id, offset: offset, limit: count
+              )
+              { success: true, offset: offset, branch: branch }
+            rescue Legion::Extensions::Llm::Plexus::InvalidSessionError => e
+              handle_exception(e, level: :warn, operation: :plexus_history)
+              { success: false, error: { code: :history_unavailable } }
+            end
+
+            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: nil, fleet: false, **)
+              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'comparison needs a scramble boundary' unless scramble_after.is_a?(Integer)
+
+              Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
+                config: settings, seed: seed, participants: participants, mode: mode, max_turns: max_turns,
+                fork_after: scramble_after, fleet: fleet
+              )
+            end
+          end
+        end
+      end
+    end
+  end
+end
