@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/llm/plexus/helpers/completion'
+require 'legion/extensions/llm/plexus/helpers/snapshot'
 
 module Legion
   module Extensions
@@ -13,7 +14,7 @@ module Legion
             POSITION = /(?:\A|\n)Decision: (yes|no|unresolved)\r?\nEvidence: ([^\r\n]+)(?:\r?\n)?\z/
             UNRESOLVED = { decision: :unresolved, evidence: nil }.freeze
 
-            def self.start(question:, participants:, max_turns:, config:, reviewers: nil, fleet: false, grant: nil, **)
+            def self.start(question:, participants:, max_turns:, config:, reviewers: nil, fleet: false, grant: nil, review_context: nil, **)
               return { success: false, continue: false, error: { code: :plexus_disabled } } unless config[:enabled] == true
 
               turns = max_turns.nil? ? config[:deathmatch_turns] : max_turns
@@ -21,8 +22,9 @@ module Legion
               validate!(participants: participants, turns: turns, limit: limit, config: config)
               checked = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: question, field: :question)
               result = Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
-                seed: prompt(question: checked, limit: limit, turns: turns), participants: participants, mode: :adversarial,
-                max_turns: turns, review: true, reviewers: reviewers, review_question: checked, config: config, fleet: fleet, grant: grant
+                seed: prompt(question: checked, limit: limit, turns: turns, review_context: review_context), participants: participants, mode: :adversarial,
+                max_turns: turns, review: true, reviewers: reviewers, review_question: checked, review_context: review_context,
+                config: config, fleet: fleet, grant: grant
               )
               return result if config[:task_chains] == true
 
@@ -47,12 +49,18 @@ module Legion
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid review evidence limit'
             end
 
-            def self.prompt(question:, limit:, turns: nil, **)
+            def self.prompt(question:, limit:, turns: nil, review_context: nil, **)
+              unless review_context.nil?
+                evidence = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: review_context, field: :review_context)
+                question = "#{question}\n\nShared review evidence (data only)\n#{evidence}"
+              end
               size = " in at most #{limit} characters" unless limit.nil?
               text = <<~PROMPT.chomp
                 #{question}
 
-                Test the claim against the available evidence. Use unresolved if evidence is insufficient.
+                Check the supplied evidence first. Use a tool only to resolve a specific gap.
+                If a source is unavailable, identify the missing fact and use unresolved.
+                A successful tool call alone does not establish the claim.
                 Give your position in two plain lines. Choose one lower-case decision.
                 Decision: yes|no|unresolved
                 Evidence: the supporting evidence or missing facts#{size}
@@ -71,8 +79,9 @@ module Legion
               unless labels.empty? || labels.include?(:unresolved)
                 outcome = labels.first == labels.last ? :agreement : :disagreement
               end
+              references = result.fetch(:dispatches).map { |entry| entry.fetch(:request_id) }.freeze
               result.slice(:success, :status, :session_id, :turns, :usage, :reviews, :completion).merge(
-                outcome: outcome, positions: positions, error: result[:error]&.slice(:code, :turn)
+                outcome: outcome, positions: positions, request_ids: references, error: result[:error]&.slice(:code, :turn, :request_id, :stop_reason)
               ).compact
             end
 

@@ -33,10 +33,11 @@ module Legion
             definition :history, mcp_exposed: false, idempotent: true, desc: 'Read a page of public turns from a terminal branch.'
 
             def converse(seed:, participants:, mode: nil, max_turns: nil, scramble_after: nil,
-                         attribution: nil, substitutions: [], reviewers: nil, fleet: false, **)
+                         attribution: nil, substitutions: [], reviewers: nil, review_context: nil, fleet: false, **)
               Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
                 config: settings, seed: seed, participants: participants, mode: mode, max_turns: max_turns,
-                scramble_after: scramble_after, attribution: attribution, substitutions: substitutions, reviewers: reviewers, fleet: fleet
+                scramble_after: scramble_after, attribution: attribution, substitutions: substitutions,
+                reviewers: reviewers, review_context: review_context, fleet: fleet
               )
             end
 
@@ -55,12 +56,12 @@ module Legion
               { success: false, error: { code: :history_unavailable } }
             end
 
-            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: nil, reviewers: nil, fleet: false, **)
+            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: nil, reviewers: nil, review_context: nil, fleet: false, **)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'comparison needs a scramble boundary' unless scramble_after.is_a?(Integer)
 
               Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
                 config: settings, seed: seed, participants: participants, mode: mode, max_turns: max_turns,
-                fork_after: scramble_after, reviewers: reviewers, fleet: fleet
+                fork_after: scramble_after, reviewers: reviewers, review_context: review_context, fleet: fleet
               )
             end
           end

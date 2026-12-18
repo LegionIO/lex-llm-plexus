@@ -45,16 +45,17 @@ module Legion
               report = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
                 question: question, participants: @grant[:pairs].first,
                 max_turns: (@open_ended ? Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE : nil), config: settings,
-                fleet: fleet, grant: child
+                fleet: fleet, grant: child, review_context: @grant[:review_context]
               )
               @grant[:available] = child[:available]
-              receipt = report.slice(:session_id, :turns, :status, :outcome, :usage, :fleet, :reviews, :completion, :error)
+              receipt = report.slice(:session_id, :turns, :status, :outcome, :usage, :fleet, :reviews, :completion, :request_ids, :error)
               @receipts << receipt.merge(depth: child[:trail].size, turn: @turn, question_sha256: digest).freeze
               log.info do
                 "[llm][plexus] action=review session=#{report[:session_id]} depth=#{child[:trail].size} " \
                   "turn=#{@turn} replies=#{report[:turns]} status=#{report[:status]} outcome=#{report[:outcome]}"
               end
-              report.slice(:success, :outcome, :positions, :error)
+              # Ledger references stay with the operator. A model receives only the decision.
+              report.slice(:success, :outcome, :positions).merge(error: report[:error]&.except(:request_id)).compact
             end
 
             private

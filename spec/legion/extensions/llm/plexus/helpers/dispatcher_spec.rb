@@ -90,6 +90,23 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
       end
     end
 
+    it 'restores the enclosing request and tool context when the executor fails' do
+      keys = %i[legion_current_tool_started_at legion_current_tool_name legion_log_request_id legion_llm_in_pipeline]
+      thread = Thread.current
+      previous = keys.to_h { |key| [key, thread[key]] }
+      frame = [Time.now, 'fixture', 'parent', true]
+      keys.zip(frame).each { |key, value| thread[key] = value }
+      expect do
+        dispatch do
+          keys.each { |key| thread[key] = nil }
+          raise Legion::LLM::ProviderError, 'fixture error'
+        end
+      end.to raise_error(Legion::Extensions::Llm::Plexus::DispatchError)
+      expect(keys.map { |key| thread[key] }).to eq(frame)
+    ensure
+      previous.each { |key, value| thread[key] = value }
+    end
+
     it 'does not accept missing, failed or mixed dispatch evidence as a direct reply' do
       direct = { dispatch_path: :direct, status: :success }
       fleet = { dispatch_path: :fleet, status: :success }

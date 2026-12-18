@@ -38,8 +38,21 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     expect(Legion::JSON.dump(result)).not_to match(/"task_id"|shell|foreign|admin|caller/)
   end
 
+  it 'snapshots review evidence without adding it to the public transcript or to the model-facing schema' do
+    note = +'Dispatch note from the operator.'
+    state = start(reviewers: participants, review_context: note).fetch(:next_turn).fetch(:plexus)
+    note.clear
+    expect(state.dig(:review, :review_context)).to eq('Dispatch note from the operator.')
+    expect(state.dig(:review, :review_context)).to be_frozen
+    expect(state.dig(:session, :metadata, :baseline)).not_to include('Dispatch note')
+    expect(described_class.definition_for(:compare).dig(:inputs, :properties, :review_context, :type)).to eq('string')
+    tool = Legion::Extensions::Llm::Plexus::Runners::Deathmatch.definition_for(:request)
+    expect(tool.dig(:inputs, :properties)).not_to have_key(:review_context)
+  end
+
   it 'rejects invalid seats and interventions before publishing any state' do
     [{ participants: [] }, { participants: [participants.first, participants.first] },
+     { review_context: 'no reviewers' }, { review_context: false }, { reviewers: participants, review_context: ' ' },
      { max_turns: 0 }, { scramble_after: 0 }, { scramble_after: 10 },
      { mode: 'made_up' }, { substitutions: [{ turn: 1, provider: 'missing' }] }].each do |entry|
       expect { start(**entry) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)

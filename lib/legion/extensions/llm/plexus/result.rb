@@ -9,7 +9,7 @@ module Legion
         # Freeze a complete or partial result before crossing the runner boundary.
         # Data#to_h exposes only these six fields, with plain hashes for the turns.
         Result = ::Data.define(:session_id, :mode, :turns, :transcript, :usage, :status) do
-          def self.branch(session:, transcript:, status:, receipts:, plan:, **)
+          def self.branch(session:, transcript:, status:, receipts:, plan:, exception: nil, **)
             turns = transcript.to_a
             usage = total_usage(entries: turns)
             result = new(
@@ -17,6 +17,10 @@ module Legion
               transcript: turns, usage: usage, status: status
             )
             failure = ({ code: :dispatch_failed, turn: turns.length + 1, seat: plan.speaker(index: turns.length).id } if status == :error)
+            if failure && exception.is_a?(Legion::Extensions::Llm::Plexus::IncompleteResponse)
+              failure[:request_id] = exception.request_id
+              failure[:stop_reason] = exception.stop_reason
+            end
             result.to_h.merge(
               participants: session.participants.map(&:id), dispatches: receipts.freeze,
               attribution: plan.attribution, scramble_after: plan.scramble_after,

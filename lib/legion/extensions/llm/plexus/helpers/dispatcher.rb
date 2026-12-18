@@ -27,10 +27,19 @@ module Legion
               originating_principal_id originating_principal_type correlation_id
             ].freeze
 
+            # The executor clears these slots when it exits. A synchronous review
+            # runs inside the requesting tool on the same thread.
+            EXECUTOR_CONTEXT = %i[
+              legion_llm_in_pipeline legion_current_tool_call_id legion_current_tool_name
+              legion_current_tool_started_at legion_current_tool_history_index
+              legion_log_request_id legion_log_conv_id legion_log_exchange_id legion_log_chain_id
+            ].freeze
+            private_constant :EXECUTOR_CONTEXT
+
             class << self
               def dispatch(participant:, request:, session:, review: false, fleet: false, **)
                 inference = build_request(participant: participant, request: request, session: session, review: review, fleet: fleet)
-                response = Legion::LLM::Inference::Executor.new(inference).call
+                response = execute(inference: inference, session: session, participant: participant)
                 Legion::Extensions::Llm::Plexus::Helpers::Dispatcher::Projection.project(
                   inference: inference, response: response,
                   observation_tools: settings[:observation_tools], review: review && settings[:task_chains] == true,
@@ -79,6 +88,18 @@ module Legion
               end
 
               private
+
+              def execute(inference:, session:, participant:, **)
+                thread = ::Thread.current
+                previous = EXECUTOR_CONTEXT.to_h { |key| [key, thread[key]] }
+                log.debug do
+                  "[llm][plexus] action=inference session=#{session.id} seat=#{participant.id} " \
+                    "request_id=#{inference.id} conversation_id=#{inference.conversation_id}"
+                end
+                Legion::LLM::Inference::Executor.new(inference).call
+              ensure
+                previous&.each { |key, value| thread[key] = value }
+              end
 
               # Direct dispatch includes local, cloud and frontier providers.
               # Ask the host about eligibility in its own priority order. Pin one

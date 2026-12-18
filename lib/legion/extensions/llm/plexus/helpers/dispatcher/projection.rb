@@ -24,7 +24,7 @@ module Legion
                   canonical = Legion::LLM::API::DebugFormats.canonicalize_response(response)
                   validate_route!(pins: inference.trusted_constraints, routing: canonical.routing)
                   path = dispatch_path(inference: inference, response: response)
-                  validate_stop!(canonical: canonical)
+                  validate_stop!(canonical: canonical, request_id: inference.id)
 
                   usage = canonical.usage.to_h.slice(*TOKEN_FIELDS).freeze
                   observations = observations(calls: canonical.tool_calls, timeline: response.timeline,
@@ -144,11 +144,10 @@ module Legion
                   Legion::Extensions::Llm::Plexus::Helpers::Snapshot.mapping(value: route, field: :route)
                 end
 
-                def validate_stop!(canonical:)
+                def validate_stop!(canonical:, request_id:, **)
                   return unless %i[error content_filter max_tokens tool_use].include?(canonical.stop_reason)
 
-                  raise Legion::Extensions::Llm::Plexus::DispatchError,
-                        "incomplete response (#{canonical.stop_reason})"
+                  raise Legion::Extensions::Llm::Plexus::IncompleteResponse.new(request_id: request_id, stop_reason: canonical.stop_reason)
                 end
 
                 def validate_envelope!(inference:, response:)

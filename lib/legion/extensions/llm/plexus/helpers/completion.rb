@@ -11,9 +11,12 @@ module Legion
             UNTIL_DONE = 'until_done'
             MARKER = '[[DONE]]'
             INSTRUCTIONS = <<~TEXT.strip.freeze
-              Pursue the strongest remaining objection. Use the available tools to resolve factual disputes.
-              A failed lookup is not evidence. If it fails, try a different source or correct the query.
-              Repeating identical tool calls stops the current turn. State uncertainty if verification fails.
+              Pursue the strongest remaining objection. Check supplied evidence before looking elsewhere.
+              Use the relevant source directly. For Ruby or Python send source in code, script arguments
+              in command and timeouts in milliseconds. Prefer local reads over network calls for supplied files.
+              Start searches with the query alone. Omit optional limits unless the question needs one.
+              After a failure, correct the input or choose a different source. Repeating identical calls stops
+              the turn. If the evidence is still missing, say what is unknown and finish on the available facts.
               There is no fixed number of turns. When you have no substantive challenge left, give your
               final position, then put [[DONE]] alone on the last line. You may finish in disagreement.
               If the other side closes and you have a new objection, raise it without the marker.

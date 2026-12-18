@@ -25,7 +25,7 @@ module Legion
                                     )
             definition :request, mcp_exposed: false,
                                  desc:        'Ask two private reviewers to check one distinct, narrower claim. Use direct evidence when available. ' \
-                                              'Omit fleet for a live, direct review. ' \
+                                              'Omit fleet for a live, direct review. Changing routes cannot repair a failed lookup. ' \
                                               'Set fleet=true for shared workers. Use the returned positions and evidence in your answer. ' \
                                               'The reviewers may disagree or be inconclusive. End your turn only if the tool returns status "requested".',
                                  inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
@@ -51,9 +51,10 @@ module Legion
               end
             end
 
-            def deathmatch(question:, participants:, max_turns: nil, reviewers: nil, fleet: false, **)
+            def deathmatch(question:, participants:, max_turns: nil, reviewers: nil, review_context: nil, fleet: false, **)
               Legion::Extensions::Llm::Plexus::Helpers::Review.start(
-                question: question, participants: participants, max_turns: max_turns, config: settings, reviewers: reviewers, fleet: fleet
+                question: question, participants: participants, max_turns: max_turns, config: settings,
+                reviewers: reviewers, review_context: review_context, fleet: fleet
               )
             end
           end

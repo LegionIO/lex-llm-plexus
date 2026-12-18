@@ -49,7 +49,8 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
     task = terminal_task(report)
     expect(task).to include(status: 'task.completed', master_id: report[:root][:task_id])
     result = task.fetch(:results)
-    expect(result.keys).to contain_exactly(:success, :status, :outcome, :positions, :session_id, :turns, :usage, :run_id, :branch, :continue, :fleet)
+    expect(result.keys).to contain_exactly(:success, :status, :outcome, :positions, :session_id, :turns, :usage, :run_id, :branch, :continue, :fleet, :request_ids)
+    expect(result[:request_ids].uniq.size).to eq(4)
     expect(result).to include(success: true, status: 'completed', turns: 4, outcome: 'agreement',
                               branch: 'review', run_id: report[:root][:result][:run_id])
     expect(result[:positions]).to eq([

@@ -36,9 +36,13 @@ module Legion
                   attribution: options[:attribution].nil? ? config[:attribution] : options[:attribution]
                 )
                 grant = options[:grant]
+                if !options[:review_context].nil? && !options[:review] && options[:reviewers].nil?
+                  raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review_context requires reviewers'
+                end
+
                 unless options[:reviewers].nil?
                   grant = Legion::Extensions::Llm::Plexus::Helpers::Delegation.plan(
-                    reviewers: options[:reviewers], config: config, question: options[:review_question]
+                    reviewers: options[:reviewers], config: config, question: options[:review_question], review_context: options[:review_context]
                   )
                 end
                 unless config[:task_chains] == true

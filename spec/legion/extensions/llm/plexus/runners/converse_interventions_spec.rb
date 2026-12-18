@@ -196,7 +196,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
       inventory.publish(**seats.last)
       expect(compare.fetch(:branches)).to contain_exactly(
         include(branch: 'control', status: 'completed', turns: 6, usage: include(input_tokens: 18, output_tokens: 12)),
-        include(branch: 'scrambled', status: 'error', turns: 3, error: { code: 'dispatch_failed', turn: 4, seat: 'a' },
+        include(branch: 'scrambled', status: 'error', turns: 3, error: include(code: 'dispatch_failed', turn: 4, seat: 'a', request_id: a_string_starting_with('req_'), stop_reason: 'max_tokens'),
                 usage: include(input_tokens: 9, output_tokens: 6))
       )
       expect(inventory.calls.size).to eq(8)

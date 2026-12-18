@@ -47,7 +47,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     response(model: model, text: text)
   end
 
-  def run_tree
+  def publish_tree
     [seats, *reviewers].each_with_index do |level, depth|
       level.each_with_index do |seat, index|
         inventory.publish(**seat, tools: depth < 2) do |model:, messages:, **|
@@ -55,8 +55,86 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
         end
       end
     end
-    args = { seed: task, participants: seats, max_turns: 2, reviewers: reviewers }
+  end
+
+  def run_tree(**options)
+    publish_tree
+    args = { seed: task, participants: seats, max_turns: 2, reviewers: reviewers }.merge(options)
     PlexusTaskPipeline.open { |pipeline| pipeline.run(runner: :converse, function: :converse, args: args) }
+  end
+
+  it 'passes only caller-approved evidence down the Tasker tree' do
+    context = 'The calibrated clock read 11 minutes.'
+    report = run_tree(review_context: context)
+    expect(report.fetch(:branches).first[:success]).to be(true)
+    inventory.calls.each do |call|
+      baseline = call[:messages].first.content
+      if call[:model].start_with?('outer')
+        expect(baseline).not_to include(context)
+      else
+        expect(baseline).to include(context)
+        expect(baseline).not_to include(task)
+      end
+    end
+  end
+
+  it 'preserves synchronous tool timing and links nested replies without sending IDs or the parent history to reviewers' do
+    audits = []
+    allow(Legion::LLM::Audit).to receive(:emit_prompt) { |event|
+      audits << event
+      :published
+    }
+    publish_tree
+    context = 'The calibrated clock read 11 minutes.'
+    result = Legion::Settings.with_overlay(extensions: { llm: { plexus: { task_chains: false } } }) do
+      described_class.converse(seed: task, participants: seats, max_turns: 2, reviewers: reviewers, review_context: context)
+    end
+    expect(result[:success]).to be(true)
+    expect(audits.size).to eq(6)
+    calls = audits.flat_map { |event| event.fetch(:tools_used) }
+    expect(calls.size).to eq(2)
+    expect(calls).to all(include(name: private_name, duration_ms: a_kind_of(Integer)))
+    outer = result[:reviews].first
+    child = outer[:reviews].first
+    ids = outer.fetch(:request_ids) + child.fetch(:request_ids)
+    expect(ids.uniq.size).to eq(4)
+    expect(ids + result[:dispatches].map { |entry| entry[:request_id] }).to match_array(audits.map { |entry| entry[:request_id] })
+    inventory.calls.each do |entry|
+      texts = entry[:messages].map(&:content).join
+      expect(texts).not_to match(/req_[a-f0-9]{24}/)
+      if entry[:model].start_with?('outer')
+        expect(texts).not_to include(context)
+      else
+        expect(texts).to include(context)
+        expect(texts).not_to include(task)
+      end
+    end
+  end
+
+  it 'links an incomplete review only in the operator receipt, keeping the failed text out of the dialogue' do
+    seats.each_with_index do |seat, index|
+      inventory.publish(**seat, tools: true) do |model:, messages:, **|
+        if index.zero? && messages.last.role != :tool
+          response(model: model, ask: question)
+        else
+          response(model: model, text: 'There is insufficient evidence.')
+        end
+      end
+    end
+    inventory.publish(**reviewers.first.first, tools: true) do |model:, **|
+      Legion::Extensions::Llm::Canonical::Response.build(model: model, text: 'partial draft', stop_reason: :max_tokens)
+    end
+    result = Legion::Settings.with_overlay(extensions: { llm: { plexus: { task_chains: false } } }) do
+      described_class.converse(seed: task, participants: seats, max_turns: 2, reviewers: reviewers)
+    end
+    expect(result).to include(success: true, turns: 2)
+    receipt = result[:reviews].first
+    expect(receipt).to include(status: :error, turns: 0, outcome: :unresolved, request_ids: [])
+    expect(receipt[:error]).to include(stop_reason: :max_tokens, request_id: a_string_starting_with('req_'))
+    returned = inventory.calls.find { |call| call[:messages].last.role == :tool }[:messages].last.content
+    expect(returned).to include('unresolved', 'max_tokens')
+    expect(returned).not_to match(/req_|partial draft/)
+    expect(Legion::JSON.dump(result[:transcript])).not_to include('partial draft')
   end
 
   it 'charges both levels once, keeps the private questions local and terminates at the granted depth' do

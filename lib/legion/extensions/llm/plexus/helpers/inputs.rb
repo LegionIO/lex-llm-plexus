@@ -19,8 +19,12 @@ module Legion
             }.freeze
             QUESTION = {
               type: 'string', minLength: 1,
-              description: 'Ask one narrower yes/no question. Include the facts needed to decide it. ' \
+              description: 'Ask one narrower yes/no question. Include decisive facts, excerpts and source locations. ' \
                            'The reviewers cannot see the parent conversation.'
+            }.freeze
+            REVIEW_CONTEXT = {
+              type: 'string', minLength: 1,
+              description: 'Evidence and source locations the caller permits every private reviewer to see, including nested pairs.'
             }.freeze
             SEAT = {
               type: 'object', required: %w[id provider model], additionalProperties: false,
@@ -39,6 +43,7 @@ module Legion
             }.freeze
             UNTIL_DONE = { type: 'string', enum: [Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE] }.freeze
             OPENING = {
+              review_context: REVIEW_CONTEXT,
               seed:           { type: 'string', minLength: 1, description: 'The task that every participant receives.' },
               mode:           { type: 'string', enum: %w[find_a_solution adversarial agreement], description: 'Shared discussion stance.' },
               max_turns:      { oneOf:       [{ type: 'integer', minimum: 1 }, UNTIL_DONE],
@@ -60,7 +65,7 @@ module Legion
               substitutions: { type: 'array', items: SUBSTITUTION, description: 'Optional per-turn model changes.' }
             ).freeze
             DEATHMATCH = {
-              question: QUESTION, participants: PAIR, reviewers: REVIEWERS, fleet: FLEET,
+              question: QUESTION, participants: PAIR, reviewers: REVIEWERS, review_context: REVIEW_CONTEXT, fleet: FLEET,
               max_turns: { oneOf:       [{ type: 'integer', minimum: 2 }, UNTIL_DONE],
                            description: 'Total reviewer replies across both seats, or until_done to let both reviewers close.' }
             }.freeze

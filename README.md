@@ -190,7 +190,21 @@ The tool stays available without a fixed review count or depth. A reviewer can
 close with a decision, disagreement or insufficient evidence. A question that
 repeats an ancestor is rejected to prevent cycles. For fixed runs the supplied
 list specifies the available levels in order.
-Only review receipts, including nested receipts, go into the operator's result.
+Each review receipt includes `request_ids` in reply order. Match those IDs to
+`llm_message_inference_requests.request_ref` in the host ledger. An incomplete
+response has its own `error.request_id` and `error.stop_reason` when the route and
+response identity were verified. It contributes no accepted reply. Only the
+operator gets these identifiers.
+
+To give reviewers the same evidence, pass `review_context` alongside `reviewers`
+on `converse` or `compare`, or on a standalone `deathmatch`. Every reviewer pair
+receives this text with its question, including nested pairs. For example,
+`review_context: "Timer log at 10:11. Watering began at 10:00. The interval is ten minutes."`
+lets a pair check the elapsed time without looking up an unrelated session.
+
+Use only material every reviewer may see. Plexus does not copy the parent's
+conversation into the review. Models can repeat facts from a review in their
+answers. The model-facing review tool accepts only `question` and `fleet`.
 
 Host policy controls tool execution. `observation_tools` specifies which successful,
 verified tool results may be shared as observations. It grants no execution permissions.

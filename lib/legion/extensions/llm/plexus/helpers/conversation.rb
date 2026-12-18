@@ -50,7 +50,7 @@ module Legion
               result(status: :completed)
             rescue Legion::Extensions::Llm::Plexus::DispatchError => e
               handle_exception(e, level: :warn, operation: :plexus_turn, session: @session.id, turn: @transcript.size + 1)
-              partial = result(status: :error)
+              partial = result(status: :error, exception: e)
               partial.merge(error: partial.fetch(:error).merge(message: e.message))
             end
 
@@ -104,9 +104,9 @@ module Legion
               branch.run!.merge(branch: name, run_id: @session.id)
             end
 
-            def result(status:)
+            def result(status:, exception: nil, **)
               result = Legion::Extensions::Llm::Plexus::Result.branch(
-                session: @session, transcript: @transcript, status: status, receipts: @receipts, plan: @plan
+                session: @session, transcript: @transcript, status: status, receipts: @receipts, plan: @plan, exception: exception
               ).merge(run_id: @session.id, fleet: @fleet)
               result[:answer] = result[:transcript].last.fetch(:content) if result[:success]
               result[:completion] = :all_done if result[:success] && @votes.size == @session.participants.size

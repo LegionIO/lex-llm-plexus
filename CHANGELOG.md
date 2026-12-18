@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.0] - 2026-12-18
+
+- Preserve the enclosing inference and tool timing when a synchronous reviewer
+  runs another tool or ends with an error.
+- Accept `review_context` for caller-supplied evidence shared across reviewer
+  pairs and both comparison branches. Keep parent transcripts isolated.
+- Return reviewer request IDs to the operator and include the request ID and
+  stop reason on incomplete responses. Keep those IDs out of peer messages.
+- Clarify tool inputs, source selection and how to handle an unavailable source.
+
 ## [0.7.1] - 2026-12-18
 
 - Set `incognito: false` on every Plexus inference, including nested reviews.

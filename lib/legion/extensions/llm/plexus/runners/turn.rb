@@ -46,7 +46,7 @@ module Legion
             rescue Legion::Extensions::Llm::Plexus::DispatchError => e
               handle_exception(e, level: :warn, operation: :plexus_turn, session: session.id, task_id: context[:task_id])
               finish(state: plexus, session: session, plan: plan, transcript: transcript, receipts: receipts,
-                     status: :error, master_id: context[:master_id])
+                     status: :error, master_id: context[:master_id], exception: e)
             rescue Legion::Extensions::Llm::Plexus::InvalidSessionError => e
               handle_exception(e, level: :warn, operation: :plexus_input, task_id: context[:task_id])
               { success: false, continue: false, status: :error, error: { code: :invalid_turn } }
@@ -54,14 +54,14 @@ module Legion
 
             private
 
-            def finish(state:, session:, plan:, transcript:, receipts:, status:, master_id:)
+            def finish(state:, session:, plan:, transcript:, receipts:, status:, master_id:, exception: nil, **)
               if status == :completed && transcript.size < session.max_turns
                 Legion::Extensions::Llm::Plexus::Helpers::TurnInput.continuation(
                   state: state, transcript: transcript, receipts: receipts
                 )
               else
                 result = Legion::Extensions::Llm::Plexus::Result.branch(
-                  session: session, transcript: transcript, status: status, receipts: receipts, plan: plan
+                  session: session, transcript: transcript, status: status, receipts: receipts, plan: plan, exception: exception
                 )
                 result = Legion::Extensions::Llm::Plexus::Helpers::Delegation.account(state: state, result: result)
                 if state[:branch] == 'review'
