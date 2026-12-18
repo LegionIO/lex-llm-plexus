@@ -9,6 +9,7 @@ AllCops:
   Exclude:
     - ".ci-dependencies/**/*"
     - "tmp/**/*"
+    - "vendor/bundle/**/*"
 
 Metrics/ParameterLists:
   CountKeywordArgs: false

@@ -7,12 +7,39 @@ on:
 jobs:
   ci:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
+    # Exercise the matching task APIs until their published gems catch up.
+    with:
+      companion-gems: &task-gems |
+        {
+          "legionio": {
+            "repository": "LegionIO/LegionIO",
+            "ref": "ca58b86668d0e8fe65741909727249d2a95d8add"
+          },
+          "lex-lex": {
+            "repository": "LegionIO/lex-lex",
+            "ref": "693a7b2a6353b68d980207904740d40f372fe9c0"
+          },
+          "lex-tasker": {
+            "repository": "LegionIO/lex-tasker",
+            "ref": "ab3911c6ca009ef6b2440d2e78f7027ead8db07c"
+          },
+          "lex-conditioner": {
+            "repository": "LegionIO/lex-conditioner",
+            "ref": "42aad20eeba96d6b14eb02d6ac303cf51df5c1b2"
+          },
+          "lex-transformer": {
+            "repository": "LegionIO/lex-transformer",
+            "ref": "52a85a907042e38777fa3893a81605899d32a2b6"
+          }
+        }
 
   excluded-files:
     uses: LegionIO/.github/.github/workflows/excluded-files.yml@main
 
   security:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
+    with:
+      companion-gems: *task-gems
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main
