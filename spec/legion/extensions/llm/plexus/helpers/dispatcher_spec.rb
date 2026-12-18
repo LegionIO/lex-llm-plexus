@@ -69,7 +69,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
         expect(inference.tools).to be_nil
         expect(inference.tool_choice).to eq(mode: :auto)
         expect(inference.extra).to include(debate: false)
-        expect(inference.metadata).to include(incognito: true)
+        expect(inference.metadata).to include(incognito: false)
         expect(inference.caller).to include(requested_by: { type: :service, identity: 'legion:plexus' })
         expect(inference.metadata[:plexus_session_id]).to eq('session-123')
         expect(inference.system).to eq(request[:system])
@@ -77,6 +77,16 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
         expect(inference.messages.first).to be_a(Legion::Extensions::Llm::Canonical::Message)
         expect(inference.messages.first).to have_attributes(role: :user, content: 'open the discussion')
         reply(inference: inference)
+      end
+    end
+
+    it 'keeps review requests visible to host accounting even with an incognito task context' do
+      Legion::Context.with_task_context(incognito: true) do
+        dispatch(review: true) do |inference|
+          expect(inference.metadata).to include(incognito: false, plexus_session_id: 'session-123')
+          expect(inference.caller).not_to have_key(:incognito)
+          reply(inference: inference)
+        end
       end
     end
 

@@ -58,7 +58,7 @@ module Legion
                   generation:      { temperature: session.metadata.fetch(:temperature) },
                   tools:           review ? [review_definition] : nil,
                   extra:           { debate: false },
-                  metadata:        { incognito: true, plexus_session_id: session.id },
+                  metadata:        { incognito: false, plexus_session_id: session.id },
                   caller:          context.merge(requested_by: { type: :service, identity: 'legion:plexus' }),
                   agent:           { id: "legion:plexus:#{session.id}", task_id: context[:task_id] }.compact,
                   tracing:         {

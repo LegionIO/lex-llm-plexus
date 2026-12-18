@@ -77,6 +77,12 @@ the route, request ID, conversation ID, turn number and projection digest for ea
 A failed dispatch returns the accepted prefix and a structured error. Treat the final
 answer as the last participant's position. Participants can disagree.
 
+Plexus sets `incognito: false` on every inference, including nested reviews.
+Use the request ID to look up a turn in the host's LLM ledger. Each turn has a
+fresh conversation ID so the host cannot replay another seat's history.
+The host controls message capture, classification and retention. A private
+review is isolated from the other participants. The host may still record it.
+
 ### Use the runners in an initialized Ruby process
 
 With the same instance and model names, the following calls use the host's inventory

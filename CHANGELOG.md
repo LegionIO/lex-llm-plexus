@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.1] - 2026-12-18
+
+- Set `incognito: false` on every Plexus inference, including nested reviews.
+  The host controls ledger content capture and retention. Each turn still has
+  its own conversation ID.
+
 ## [0.7.0] - 2026-12-18
 
 - Default synchronous conversations and private reviews to participant-controlled
