@@ -73,8 +73,9 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
         klass = actor.fetch(:actor_class)
         expect(actor.fetch(:type)).to eq('literal')
         expect(klass).to be < Legion::Extensions::Actors::Subscription
-        expect(klass.check_subtask).to be(true)
-        expect(klass.generate_task).to be(name != :turn)
+        subscription = klass.new
+        expect(subscription.check_subtask?).to be(true)
+        expect(subscription.generate_task?).to be(name != :turn)
       end
     end
   end

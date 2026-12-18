@@ -7,11 +7,14 @@ module Legion
     module Llm
       module Plexus
         module Actor
-          # Dynamic deliveries may already have a task id. Runner creates one
-          # only when absent, so CheckSubtask always has a persisted parent.
+          # Each delivery finishes in this actor unless the operator selects
+          # the persisted task pipeline.
           class Converse < Legion::Extensions::Actors::Subscription
-            generate_task true
-            check_subtask true
+            def generate_task?
+              settings[:task_chains] == true
+            end
+
+            alias check_subtask? generate_task?
           end
         end
       end

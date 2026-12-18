@@ -1,0 +1,21 @@
+{
+  "runner_class": "Legion::Extensions::Llm::Plexus::Runners::Converse",
+  "function": "converse",
+  "generate_task": false,
+  "check_subtask": false,
+  "seed": "Should the sprinkler run when the moisture sensor is unavailable?",
+  "participants": [
+    {
+      "id": "a",
+      "provider": "ollama",
+      "model": "qwen3:4b"
+    },
+    {
+      "id": "b",
+      "provider": "ollama",
+      "model": "llama3.2:3b"
+    }
+  ],
+  "max_turns": 4,
+  "fleet": false
+}

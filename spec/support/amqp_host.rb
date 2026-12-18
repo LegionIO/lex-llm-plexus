@@ -64,7 +64,7 @@ class PlexusAmqpHost
     Legion::Settings::DeepMerge.deep_merge!(cfg, PlexusFleetFixture.settings)
     cfg[:role] = { profile: :custom, extensions: EXTENSIONS }
     cfg[:extensions][:llm] ||= {}
-    cfg[:extensions][:llm][:plexus] = { enabled: @enabled, workers: 1, deathmatch_turns: 2 }
+    cfg[:extensions][:llm][:plexus] = { enabled: @enabled, workers: 1, deathmatch_turns: 2, task_chains: true }
     cfg[:rbac][:static_assignments] = PlexusOfflineInventory.assignments(broker_entries: true)
     cfg[:llm][:connected] = true
     cfg[:llm][:metering][:spool][:path] = File::NULL

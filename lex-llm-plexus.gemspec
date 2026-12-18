@@ -21,19 +21,18 @@ Gem::Specification.new do |spec|
   spec.metadata['rubygems_mfa_required'] = 'true'
 
   # Keep the local research documents and run output out of the package.
-  spec.files = Dir.glob('lib/**/*.rb', base: __dir__).sort + %w[config/turn_relationship.json README.md CHANGELOG.md LICENSE]
+  spec.files = Dir.glob('lib/**/*.rb', base: __dir__).sort + %w[
+    config/turn_relationship.json examples/converse.json examples/compare.json examples/deathmatch.json
+    README.md CHANGELOG.md LICENSE
+  ]
   spec.require_paths = ['lib']
 
   spec.add_dependency 'legion-data', '>= 1.11.0'
-  spec.add_dependency 'legionio', '>= 1.9.54'
+  spec.add_dependency 'legionio', '>= 1.9.52'
   spec.add_dependency 'legion-json', '>= 1.2.1'
   spec.add_dependency 'legion-llm', '>= 0.16.40'
   spec.add_dependency 'legion-logging', '>= 1.3.2'
   spec.add_dependency 'legion-settings', '>= 1.4.5'
   spec.add_dependency 'legion-transport', '>= 1.4.32'
-  spec.add_dependency 'lex-conditioner', '>= 0.4.0'
-  spec.add_dependency 'lex-lex', '>= 0.3.7'
   spec.add_dependency 'lex-llm', '>= 0.8.10'
-  spec.add_dependency 'lex-tasker', '>= 0.4.0'
-  spec.add_dependency 'lex-transformer', '>= 0.4.0'
 end

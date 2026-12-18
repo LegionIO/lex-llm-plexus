@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - Unreleased
+
+- Run conversations, comparisons and private reviews synchronously by default.
+  Return the transcript, dispatch receipts and usage in the original runner call.
+- Return review evidence directly to the requesting model in the native tool loop.
+  Keep the Tasker relationship path available with `task_chains: true`.
+
 ## [0.4.0] - Unreleased
 
 - Use ordinary subscription actors. Let host policy authorize runner execution

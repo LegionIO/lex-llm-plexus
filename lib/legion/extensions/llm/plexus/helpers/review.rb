@@ -11,15 +11,20 @@ module Legion
             POSITION = /(?:\A|\n)Decision: (yes|no|unresolved)\r?\nEvidence: ([^\r\n]+)(?:\r?\n)?\z/
             UNRESOLVED = { decision: :unresolved, evidence: nil }.freeze
 
-            def self.start(question:, participants:, max_turns:, config:, reviewers: nil, fleet: false, **)
+            def self.start(question:, participants:, max_turns:, config:, reviewers: nil, fleet: false, grant: nil, **)
+              return { success: false, continue: false, error: { code: :plexus_disabled } } unless config[:enabled] == true
+
               turns = max_turns.nil? ? config[:deathmatch_turns] : max_turns
               limit = config[:deathmatch_evidence_chars]
               validate!(participants: participants, turns: turns, limit: limit, config: config)
               checked = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: question, field: :question)
-              Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
+              result = Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
                 seed: prompt(question: checked, limit: limit), participants: participants, mode: :adversarial,
-                max_turns: turns, review: true, reviewers: reviewers, review_question: checked, config: config, fleet: fleet
+                max_turns: turns, review: true, reviewers: reviewers, review_question: checked, config: config, fleet: fleet, grant: grant
               )
+              return result if config[:task_chains] == true
+
+              report(result: result, limit: limit).merge(fleet: fleet, run_id: result[:run_id])
             end
 
             def self.validate!(participants:, turns:, limit:, config:, **)

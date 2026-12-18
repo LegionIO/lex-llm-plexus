@@ -4,6 +4,7 @@ require 'legion/extensions/helpers/lex'
 require 'legion/extensions/definitions'
 require 'legion/extensions/llm/plexus/helpers/inputs'
 require 'legion/extensions/llm/plexus/helpers/review'
+require 'legion/extensions/llm/plexus/helpers/review_scope'
 require 'legion/extensions/llm/plexus/helpers/turn_input'
 
 module Legion
@@ -16,24 +17,22 @@ module Legion
             extend Legion::Extensions::Definitions
 
             definition :deathmatch, mcp_exposed: false,
-                                    desc:        'Ask two models to argue a yes/no question. Each returns a decision and evidence. ' \
-                                                 'Use direct calls for a live decision or fleet=true for queued review by shared workers.',
+                                    desc:        'Ask two models to evaluate a yes/no question and return their decisions and evidence. ' \
+                                                 'Omit fleet for direct calls or set fleet=true to wait for shared workers.',
                                     inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
                                       properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::DEATHMATCH,
                                       required:   %w[question participants]
                                     )
             definition :request, mcp_exposed: false,
                                  desc:        'Ask two private reviewers to check one disputed claim. Omit fleet for a live, direct review. ' \
-                                              'Set fleet=true if the review can wait for shared workers. The tool acknowledges the request. ' \
-                                              'End your turn. When the review finishes, you resume with both positions and their evidence. ' \
-                                              'They may disagree or be inconclusive.',
+                                              'Set fleet=true for shared workers. Use the returned positions and evidence in your answer. ' \
+                                              'The reviewers may disagree or be inconclusive. End your turn only if the tool returns status "requested".',
                                  inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
                                    properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::DEATHMATCH.slice(:question, :fleet),
                                    required:   %w[question]
                                  )
 
-            # A tool records an intent. Only a Tasker continuation can start
-            # the review. The host still selects which reviewers are available.
+            # The executor invokes this runner inside the requesting model's tool loop.
             def request(question:, fleet: false, **)
               return { success: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
 
@@ -41,7 +40,16 @@ module Legion
               text = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: question, field: :question)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review question too long' if text.length > settings[:private_question_chars]
 
-              { success: true, status: :requested, question: text, fleet: fleet }
+              if settings[:task_chains] == true
+                { success: true, status: :requested, question: text, fleet: fleet }
+              else
+                scope = Legion::Context.current_session&.metadata&.[](:plexus_review)
+                unless scope.is_a?(Legion::Extensions::Llm::Plexus::Helpers::ReviewScope)
+                  raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'this conversation has no reviewers'
+                end
+
+                scope.review!(question: text, fleet: fleet)
+              end
             end
 
             def deathmatch(question:, participants:, max_turns: nil, reviewers: nil, fleet: false, **)

@@ -8,6 +8,7 @@ require 'legion/extensions/llm/plexus/helpers/turn_plan'
 require 'legion/extensions/llm/plexus/helpers/delegation'
 require 'legion/extensions/llm/plexus/helpers/history'
 require 'legion/extensions/llm/plexus/helpers/inputs'
+require 'legion/extensions/llm/plexus/helpers/conversation'
 
 module Legion
   module Extensions
@@ -34,6 +35,21 @@ module Legion
                   session: session, scramble_after: cut, substitutions: options.fetch(:substitutions, []),
                   attribution: options[:attribution].nil? ? config[:attribution] : options[:attribution]
                 )
+                grant = options[:grant]
+                unless options[:reviewers].nil?
+                  grant = Legion::Extensions::Llm::Plexus::Helpers::Delegation.plan(
+                    reviewers: options[:reviewers], config: config, question: options[:review_question]
+                  )
+                end
+                unless config[:task_chains] == true
+                  conversation = Legion::Extensions::Llm::Plexus::Helpers::Conversation.new(
+                    session: session, plan: plan, fleet: fleet, grant: grant
+                  )
+                  return conversation.compare!(after: options[:fork_after]) if options[:fork_after]
+
+                  return conversation.run!
+                end
+
                 branch = options[:review] ? 'review' : 'single'
                 branch = 'prefix' if options[:fork_after]
                 state = {
@@ -41,11 +57,7 @@ module Legion
                   attribution: plan.attribution, substitutions: plan.substitutions,
                   scramble_after: options[:scramble_after], fork_after: options[:fork_after], turn_task_ids: []
                 }
-                unless options[:reviewers].nil?
-                  state[:review] = Legion::Extensions::Llm::Plexus::Helpers::Delegation.plan(
-                    reviewers: options[:reviewers], config: config, question: options[:review_question]
-                  )
-                end
+                state[:review] = grant if grant
                 state[:evidence_chars] = config[:deathmatch_evidence_chars] if options[:review]
                 { success: true, continue: true, run_id: session.id, turns: 0, fleet: fleet, next_turn: { plexus: state } }
               end

@@ -10,18 +10,20 @@ module Legion
     module Llm
       module Plexus
         module Runners
-          # Entry tasks only prepare the first turn. Tasker owns each continuation.
+          # Return completed results by default. A host may opt into Tasker instead.
           module Converse
             include Legion::Extensions::Helpers::Lex
             extend Legion::Extensions::Definitions
 
             definition :converse, mcp_exposed: false,
-                                  desc:        'Start a model conversation. Use direct replies by default or fleet=true for shared workers.',
+                                  desc:        'Run a discussion and return the final answer, transcript and usage. ' \
+                                               'Use direct replies by default or fleet=true to wait for shared workers.',
                                   inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
                                     properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::CONVERSATION, required: %w[seed participants]
                                   )
             definition :compare, mcp_exposed: false,
-                                 desc:        'Compare unchanged and swapped authorship. Use direct calls or fleet=true for both branches.',
+                                 desc:        'Run a shared opening once and return the control and scrambled conversations. ' \
+                                              'Use direct calls or fleet=true for both branches.',
                                  inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
                                    properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::OPENING.merge(
                                      participants: Legion::Extensions::Llm::Plexus::Helpers::Inputs::PAIR
@@ -40,6 +42,7 @@ module Legion
             # Reading a terminal branch is an ordinary runner with no outgoing relationship.
             def history(run_id:, terminal_id:, offset: 0, limit: nil, **)
               return { success: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
+              return { success: false, error: { code: :task_chains_disabled } } unless settings[:task_chains] == true
 
               count = limit.nil? ? settings[:turn_limit] : limit
               branch = Legion::Extensions::Llm::Plexus::Helpers::History.page(

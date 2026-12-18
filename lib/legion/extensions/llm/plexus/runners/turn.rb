@@ -1,12 +1,10 @@
 # frozen_string_literal: true
 
-require 'digest'
 require 'legion/context'
 require 'legion/extensions/helpers/lex'
 require 'legion/extensions/definitions'
 require 'legion/extensions/llm/plexus/helpers/turn_input'
-require 'legion/extensions/llm/plexus/helpers/dispatcher'
-require 'legion/extensions/llm/plexus/helpers/perspective'
+require 'legion/extensions/llm/plexus/helpers/exchange'
 require 'legion/extensions/llm/plexus/helpers/review'
 require 'legion/extensions/llm/plexus/result'
 
@@ -26,20 +24,15 @@ module Legion
             def advance(plexus:, **)
               return { success: false, continue: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
 
+              return { success: false, continue: false, error: { code: :task_chains_disabled } } unless settings[:task_chains] == true
+
               context = Legion::Context.current_task_context.to_h
               session, plan, transcript, receipts = Legion::Extensions::Llm::Plexus::Helpers::TurnInput.restore(
                 state: plexus, context: context, config: settings
               )
-              index = transcript.size
-              speaker = plan.speaker(index: index)
-              request = Legion::Extensions::Llm::Plexus::Helpers::Perspective.render(
-                transcript: transcript, participant: speaker, session: session,
-                scramble_after: plan.scramble_after, attribution: plan.attribution
-              )
-              request[:messages].last[:content] << "\n\nPrivate review evidence\n" << json_dump(plexus[:advice]) if plexus.key?(:advice)
-              digest = Digest::SHA256.hexdigest(json_dump(request))
-              turn = Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.dispatch(
-                participant: speaker, request: request, session: session, fleet: plexus.fetch(:fleet),
+              turn = Legion::Extensions::Llm::Plexus::Helpers::Exchange.play!(
+                session: session, plan: plan, transcript: transcript, receipts: receipts,
+                fleet: plexus.fetch(:fleet), advice: plexus[:advice], task_id: context[:task_id],
                 review: Legion::Extensions::Llm::Plexus::Helpers::Delegation.offered?(state: plexus)
               )
               if turn[:question]
@@ -47,8 +40,6 @@ module Legion
                   state: plexus, turn: turn, task_id: context[:task_id]
                 )
               else
-                transcript.append!(producer: speaker.id, **turn.slice(:content, :usage, :observations))
-                receipts << plan.receipt(index: index, turn: turn, digest: digest).merge(task_id: context[:task_id])
                 finish(state: plexus, session: session, plan: plan, transcript: transcript, receipts: receipts,
                        status: :completed, master_id: context[:master_id])
               end

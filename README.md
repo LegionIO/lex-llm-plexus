@@ -1,17 +1,133 @@
 # lex-llm-plexus
 
-Plexus is a LegionIO extension for conversations between model seats. Each seat sees its own
-answers as assistant messages and the other seats' answers as user messages. The operator
-can change which seat owns the opening argument while keeping the recorded answers intact.
+Plexus runs a conversation between two or more models through LegionIO. Each seat sees
+its own statements as assistant messages and peers' statements as user messages. All
+seats receive the same question and discussion stance.
 
-**0.4.0 is local development work.** The offline examples verify task delivery and what the
-providers see. Measuring whether different models improve each other's answers requires a
-separate experiment with independent scoring.
+**In 0.5.0 the runner finishes the conversation before returning.** It holds the transcript
+in memory and uses Legion's inference executor, registered providers and tool loop.
+Direct runs require no task database, RabbitMQ, Tasker, Conditioner or Transformer.
+
+## Run it on a LegionIO host
+
+Add the extension to the host bundle with a path to this checkout. Use Ruby 3.4+.
+
+```ruby
+gem 'lex-llm-plexus', path: '../extensions-ai/lex-llm-plexus'
+```
+
+Enable Plexus in the host's settings, include `lex-llm-plexus` in any extension allowlist,
+and start or reload the host with its configured LLM providers.
+
+```json
+{
+  "extensions": {
+    "llm": {
+      "plexus": { "enabled": true, "task_chains": false }
+    }
+  }
+}
+```
+
+Use your normal authenticated LegionIO client. The examples below use the local API
+and assume the caller has access. If your host enforces RBAC, the caller needs permission
+to execute the runner and the `legion:plexus` service needs `use` on `llm/pipeline`.
+Plexus supplies no roles with an inference.
+
+### Pick two model seats
+
+Inspect the host's advertised inference offerings. Use the exact family, model and instance
+values in your request. Two seats may share the same model or instance.
+
+```sh
+LEGION_URL=http://127.0.0.1:4567
+curl -fsS "$LEGION_URL/api/llm/models" |
+  jq '.data.offerings[] | select(.type == "inference" and .health.available == true) |
+      {provider: .provider_family, model, instance: .provider_instance, tier}'
+```
+
+### Run the three operations
+
+Edit the provider and model names in the [request files](examples) to match your inventory.
+From this checkout, run any of these commands against the enabled LegionIO host.
+
+```sh
+curl -sS "$LEGION_URL/api/tasks" --json @examples/converse.json
+curl -sS "$LEGION_URL/api/tasks" --json @examples/compare.json
+curl -sS "$LEGION_URL/api/tasks" --json @examples/deathmatch.json
+```
+
+### Ask a question and get the answer
+
+Substitute your own routes below. The two framework switches prevent the outer API call
+from creating a task or looking for downstream relationships.
+
+```sh
+curl -sS "$LEGION_URL/api/tasks" --json @- <<'JSON'
+{
+  "runner_class": "Legion::Extensions::Llm::Plexus::Runners::Converse",
+  "function": "converse",
+  "generate_task": false,
+  "check_subtask": false,
+  "seed": "Should the sprinkler run when the moisture sensor is unavailable?",
+  "participants": [
+    { "id": "a", "provider": "ollama", "model": "qwen3:4b" },
+    { "id": "b", "provider": "ollama", "model": "llama3.2:3b" }
+  ],
+  "max_turns": 4,
+  "fleet": false
+}
+JSON
+```
+
+With the standard Runner response, `data.result.answer` is the last public answer.
+`data.result.transcript` contains the complete dialogue, and `data.result.dispatches` records
+the route, request ID, conversation ID, turn number and projection digest for each turn.
+A failed dispatch returns the accepted prefix and a structured error. Treat the final
+answer as the last participant's position. Participants can disagree.
+
+### Use the runners in an initialized Ruby process
+
+With the same instance and model names, the following calls use the host's inventory
+directly. They do not make an HTTP round trip to LegionIO.
+
+```ruby
+seats = [
+  { id: :a, provider: :ollama, model: 'qwen3:4b' },
+  { id: :b, provider: :ollama, model: 'llama3.2:3b' }
+]
+
+conversation = Legion::Extensions::Llm::Plexus::Runners::Converse.converse(
+  seed: 'How should we handle a missing sensor reading?', participants: seats, max_turns: 4
+)
+
+comparison = Legion::Extensions::Llm::Plexus::Runners::Converse.compare(
+  seed: 'Should the timer or the sensor have the final say?',
+  participants: seats, max_turns: 8, scramble_after: 4
+)
+
+review = Legion::Extensions::Llm::Plexus::Runners::Deathmatch.deathmatch(
+  question: 'The timer reads 12 minutes. Has the ten-minute cutoff passed?',
+  participants: seats, max_turns: 2
+)
+```
+
+| Runner | Synchronous result |
+| --- | --- |
+| `Converse.converse` | `answer`, `transcript`, `dispatches`, `usage` and any private review receipts |
+| `Converse.compare` | `control` and `scrambled` results, `shared_turns` and combined `usage` counting the opening once |
+| `Deathmatch.deathmatch` | `outcome` and both final `positions`, with a decision and bounded evidence per seat |
+
+The [Converse and Deathmatch subscriptions](lib/legion/extensions/llm/plexus/actors)
+also accept normal LEX deliveries. One delivery runs the entire conversation in its
+worker by default. Publishing a broker message alone does not return an HTTP result.
+Use the API or Ruby entry point above when the caller needs the answer immediately.
 
 ## Chicken Scramble
 
-Suppose A favors a timer and B favors a soil sensor. After four turns let B inherit the
-timer argument and A inherit the sensor argument. The control keeps the original assignment.
+Suppose A favors a timer and B favors a soil sensor. After four replies give B the
+timer argument as its own history and A the sensor argument. Compare the new answers
+against a control that keeps the original assignment.
 
 ```text
                        Shared turns      New speakers
@@ -19,92 +135,85 @@ Control                   A B A B     |    A B A B
 Scrambled                 A B A B     |    B A B A
 ```
 
-Both first continuations see the same messages. A answers in the control, B in the scramble.
-Only the opening changes apparent authorship. Each later answer belongs to its actual producer.
-The opening ran once, so these two eight-turn branches use twelve inference tasks.
+Both first continuations see the same input. The opening runs once, then the runner
+finishes the control and the scrambled branch in sequence. Two eight-turn branches
+with four shared turns use twelve public inferences. If the opening fails, the runner
+returns the failed prefix. A later failure in one branch leaves the other result intact.
 
-## How the tasks run
+- `converse` accepts `scramble_after` for a single two-seat run. Omit it for ordinary turns.
+- Choose `find_a_solution`, `agreement` or `adversarial` as the shared mode. Panels can use
+  `attribution: "labeled"` for neutral reviewer numbers.
+- `substitutions: [{ turn: 5, provider: "other", model: "another-model" }]` changes the
+  route for one turn while preserving the seat. Add `persist: true` for future turns.
+- A transcript index starts at zero. Intervention and receipt turn numbers start at one.
 
-```text
-Converse.converse     ┐
-Converse.compare      ├─→ CheckSubtask → Conditioner → Transformer → Turn.advance
-Deathmatch.deathmatch ┘        ↑                                         │
-                               └──────────── task result ────────────────┘
+## Private reviews
+
+Supply `reviewers` as a pair of seats or an ordered list of pairs, one per level.
+The model receives the `internal_adversarial_consensus` tool with these arguments.
+
+```json
+{
+  "question": "The valve closes after ten minutes. At twelve minutes should it be closed?",
+  "fleet": false
+}
 ```
 
-- LegionIO discovers Plexus under `Legion::Extensions::Llm::Plexus` and attaches
-  `Extensions::Core` in the extension's own load phase. The three [subscription actors](lib/legion/extensions/llm/plexus/actors)
-  hand deliveries to Ingress. Entry actors accept an existing task ID or generate one.
-- [Converse](lib/legion/extensions/llm/plexus/runners/converse.rb) and
-  [Deathmatch](lib/legion/extensions/llm/plexus/runners/deathmatch.rb) validate inputs and
-  return the initial turn arguments. **A successful entry result means the run was submitted.**
-  Calling an entry method directly in Ruby only produces that result.
-- [Turn.advance](lib/legion/extensions/llm/plexus/runners/turn.rb) checks the child against
-  its persisted task and makes one stock `Legion::LLM::Inference::Executor` call. The native
-  tool loop may make several provider requests inside that inference.
-- The task result stores the accepted public turn and its route receipt. The next input
-  carries ordered task IDs. Earlier answers are read from Legion Data under the same master,
-  run and branch. Retain task records for the duration of a run and any later history reads.
-- When `continue` is true, Transformer selects `args.next_turn`. An array at the cut creates
-  one `task.multiplied` record and two sibling branches. A successful terminal turn sets
-  `continue` to false and Conditioner skips the last edge. Failed turns stop at `task.failed`.
+Reviewers receive the self-contained question and a fresh private transcript. The tool
+returns agreement, disagreement or unresolved, along with the reviewers' positions and
+evidence. The requesting model receives that result in its **current tool call** and uses
+it to finish its answer. The peer sees only the public reply. The requesting model may
+repeat facts it learned. Review counts and usage are included in the operator results.
+Depth, budget and repeated ancestor questions are checked inside the invocation.
 
-## Run the offline examples
+Host policy controls tool execution. `observation_tools` specifies which successful,
+verified tool results may be shared as observations. It grants no execution permissions.
 
-From a checkout with Ruby 3.4+ and the matching bundle, run any of the following.
+## Direct and Fleet routing
 
-```sh
-bundle exec ruby bin/chicken_scramble --turns 8 --after 4
-bundle exec ruby bin/grounded_review wet
-bundle exec ruby bin/grounded_review dry
-bundle exec ruby bin/nested_review
-bundle exec ruby bin/nested_review --fleet
-```
+The optional `fleet` Boolean selects where inference runs. Both routes wait for completion
+in synchronous mode.
 
-The examples use Lite transport, a migrated SQLite database, the real registration and
-task actors, and scripted inventory providers. No credentials or model server are needed.
-The [nested example](bin/nested_review) shows the two private reviews, their request and
-resume tasks, and the exact public message delivered to the peer. With `--fleet`, the
-first speaker requests a review on shared workers. A reviewer asks a narrower question
-using direct calls. The example exercises signed Fleet messages and correlated replies
-over the in-process transport with scripted providers.
+| Choice | Behavior |
+| --- | --- |
+| Omitted or `false` | Call an eligible provider directly, including local and cloud endpoints. |
+| `true` | Queue the inference for shared Fleet workers and wait for the correlated response. Requires working Fleet transport and a matching offering. |
 
-### Test RabbitMQ discovery and delivery
+Both modes honor the supplied provider, model and instance pins. Fleet requests fail if
+Fleet is unavailable. A nested review can choose its own route. The original caller keeps
+its route. Use `dispatches[].route.dispatch_path` to check which path served a public turn.
 
-With `rabbitmq-server` and `epmd` on the local PATH, run these in separate processes.
+## Settings
 
-```sh
-bundle exec ruby bin/verify_amqp
-bundle exec ruby bin/verify_amqp --disabled
-```
+Set these values under `extensions.llm.plexus`. Inference and context limits set by the
+host still apply.
 
-The verifier creates a disposable loopback broker and private database under `tmp/`.
-It uses LegionIO discovery and pooled Bunny consumers, publishes a native `LexRegister`
-message, and submits the relationships, comparison, nested review and history requests
-through the stock Rack API. The nested review also verifies four signed Fleet messages
-and matching replies. The disabled case checks that discovery installs no Plexus consumers.
-The verifier uses a fixture Rack principal, local request and reply subscriptions, and
-scripted providers. It verifies Fleet signatures with a temporary key. Payload encryption,
-external authentication and live model calls are outside this check.
+| Setting | Default |
+| --- | --- |
+| `enabled` | `false` |
+| `task_chains` | `false` |
+| `max_turns` / `turn_limit` | 10 / 80 per branch |
+| `max_tokens` / `temperature` | 1024 / 0 |
+| `attribution` / `default_mode` | `merged` / `find_a_solution` |
+| `observation_tools` / `observation_chars` | empty / 2048 per observation |
+| `deathmatch_turns` / `deathmatch_turn_limit` | 4 / 12 |
+| `private_review_limit` / `private_review_depth` | 2 reviews / 2 levels |
+| `private_question_chars` / `deathmatch_evidence_chars` | 1024 / 240 per position |
 
-## Host requirements
+## Optional persisted task chains
 
-The host needs Legion Data, transport, LLM inventory, `lex-lex`, `lex-tasker`, `lex-conditioner`
-and `lex-transformer`. Include `lex-llm-plexus` in the host's extension selection. The test
-uses an explicit custom role profile. Set `extensions.llm.plexus.enabled` to `true` to allow
-work, or explicitly to `false` to skip discovery. Keep remote delivery enabled for the three
-subscriptions.
+Hosts using the 0.4.0 workflow can explicitly set `task_chains: true`. That path needs
+Legion Data, transport, `lex-lex`, Tasker, Conditioner and Transformer, with compatible
+task metadata and result persistence. The integration bundle uses LegionIO
+`ca58b86668d0e8fe65741909727249d2a95d8add` and version 0.4.0 of the three task stages.
 
-The host authorizes submissions and broker deliveries. Plexus uses ordinary subscriptions
-and identifies inference calls as the `legion:plexus` service without supplying any roles.
-Host policy must allow those calls to use `llm/pipeline`. Task identities are retained
-for attribution. Conversation arguments cannot grant access. The offline fixtures use
-isolated test permissions for otherwise unauthenticated deliveries. Keep those grants
-confined to the disposable test process.
+In this mode **omit** the two `false` task switches from the synchronous API example.
+The submission returns an initial task ID and run ID. Tasker checks each relationship,
+Conditioner checks `args.continue`, and Transformer projects `args.next_turn` into a Turn
+task or two comparison siblings. Private review requests return an acknowledgment. A
+later Turn task resumes the original speaker with the evidence.
 
-### Provision the native relationships
-
-First verify that `lex-lex` has registered the functions. IDs belong to the host database.
+Verify the host function IDs after registration.
 
 ```sql
 SELECT r.name AS runner, f.name AS function_name, f.id
@@ -114,157 +223,15 @@ JOIN extensions AS e ON e.id = r.extension_id
 WHERE e.name = 'llm_plexus';
 ```
 
-For each row below, use [the relationship attributes](config/turn_relationship.json) plus
-the numeric `trigger_id` and `action_id` from the catalog. Create each edge once with
-`POST /api/relationships`. Existing edges can be inspected with `GET /api/relationships`.
-The conditions field is a JSON string. The transformation is a plain JSONPath expression.
+For each of `converse.converse`, `converse.compare`, `deathmatch.deathmatch` and `turn.advance`,
+create one relationship to `turn.advance` using `POST /api/relationships`. Supply the
+[relationship attributes](config/turn_relationship.json) plus numeric `trigger_id` and
+`action_id`. The conditions are a JSON string, and the transformation is a JSONPath string.
 
-| Trigger function | Action function |
-| --- | --- |
-| `converse.converse` | `turn.advance` |
-| `converse.compare` | `turn.advance` |
-| `deathmatch.deathmatch` | `turn.advance` |
-| `turn.advance` | `turn.advance` |
-
-No relationship is needed for `converse.history` or the review request tool. Without
-the entry relationship, the root task completes with zero model calls.
-
-### Submit a comparison
-
-Send this body to `POST /api/tasks`, replacing the example routes with inventory entries.
-
-```json
-{
-  "runner_class": "Legion::Extensions::Llm::Plexus::Runners::Converse",
-  "function": "compare",
-  "args": {
-    "seed": "How should watering respond to an unavailable sensor?",
-    "participants": [
-      { "id": "a", "provider": "local_a", "model": "model-a", "instance": "first" },
-      { "id": "b", "provider": "local_b", "model": "model-b", "instance": "second" }
-    ],
-    "max_turns": 8,
-    "scramble_after": 4
-  }
-}
-```
-
-Save `data.task_id` and `data.result.run_id`. Find the terminal Turn tasks under the root
-`master_id`. Their decoded results have `continue: false`, a `branch`, a `session_id`,
-`usage` for accepted inferences, and ordered `turn_task_ids`. The two branches
-can finish independently. Count shared task IDs once when comparing aggregate usage.
-Use the host metering records for billing, including rejected attempts and tool rounds.
-
-Read a public branch by posting another task with its terminal task ID and the original run ID.
-
-```json
-{
-  "runner_class": "Legion::Extensions::Llm::Plexus::Runners::Converse",
-  "function": "history",
-  "args": { "run_id": "replace-with-run-id", "terminal_id": 42, "offset": 0, "limit": 8 }
-}
-```
-
-`data.result.branch.transcript` and `data.result.branch.dispatches` contain the selected page. Indices and
-offsets start at zero. Receipts and interventions count turns from one. Each receipt records
-its task ID, actual route, request and conversation IDs, and a SHA-256 digest of the seat's
-view before host or provider formatting. A missing predecessor, mismatched run ID or private
-review cannot be read as public history.
-
-## Choosing direct or Fleet execution
-
-`converse`, `compare`, `deathmatch` and the private review tool accept the same optional
-Boolean `fleet`. The [function definitions](lib/legion/extensions/llm/plexus/helpers/inputs.rb)
-explain the choice in the JSON Schema the model receives.
-
-| Choice | When to use it | What happens |
-| --- | --- | --- |
-| Omitted or `false` | Someone is waiting for the answer | The host calls an eligible provider directly, including local or cloud endpoints. |
-| `true` | The work can wait for shared capacity | The host queues each inference on Fleet. A compatible worker must serve the selected model. |
-
-Both paths keep the configured provider, model and optional instance pins. A Fleet request
-needs dispatch enabled and a matching exact offering. An unavailable route fails the turn.
-The `dispatch_path` on each public route receipt records how the model was reached.
-
-For example, a participant can call `internal_adversarial_consensus` with just a question
-for a live review, or send the following arguments when queueing is acceptable.
-
-```json
-{
-  "question": "The timer reads 12 minutes and the limit is 10. Has the cutoff passed?",
-  "fleet": true
-}
-```
-
-The reviewers only receive the question. Include the facts needed to answer it. The tool
-acknowledges the request with `status: requested` and the chosen `fleet` value. End the
-turn and wait for the review. When it completes, the requesting seat resumes with the
-positions and evidence. Both paths use ordinary Tasker continuations. The flag controls
-where inference runs. Each nested review chooses independently, and the caller keeps
-its own route when it resumes.
-
-## Conversation and review controls
-
-- For a single conversation, use `converse`. Omit `scramble_after` for ordinary turn-taking.
-  A scramble requires two seats. Panels can use `attribution: "labeled"` for neutral reviewer
-  numbers. The available modes are `find_a_solution`, `agreement` and `adversarial`.
-- A seat requires a unique ID, provider and explicit model. An instance pin is optional.
-  To substitute a model on turn five, pass `substitutions: [{turn: 5, provider: "guest", model: "other"}]`
-  to `converse`. Add `persist: true` for later turns of the same seat.
-- LegionIO owns the tool registry and execution policy. `observation_tools` controls which
-  successful, verified tool outputs Plexus copies into the shared transcript. It grants no
-  execution permissions. Host tools may still be available to any participant, including
-  private reviewers. Model-authored text can repeat information the model saw.
-- For a standalone review, use `Runners::Deathmatch` with function `deathmatch`, a `question`
-  and two `participants`. The final positions give agreement, disagreement or unresolved.
-  Agreement by itself provides no independent verification.
-- Pass `reviewers` to `converse` or `deathmatch` as a pair of seats or an ordered list of
-  pairs. A verified `internal_adversarial_consensus` request starts a narrower review on
-  the same task chain. The original seat resumes with bounded evidence. Its provisional
-  reply and the private exchange stay out of public history. The host's task records still
-  contain questions and intermediate results, so restrict access and retention accordingly.
-
-| Setting under `extensions.llm.plexus` | Default |
-| --- | --- |
-| `enabled` | `false` |
-| `max_turns` / `turn_limit` | 10 / 80 per branch |
-| `max_tokens` / `temperature` | 1024 / 0 |
-| `attribution` / `default_mode` | `merged` / `find_a_solution` |
-| `observation_tools` / `observation_chars` | empty / 2048 per observation |
-| `deathmatch_turns` / `deathmatch_turn_limit` | 4 / 12 |
-| `private_review_limit` / `private_review_depth` | 2 reviews / 2 levels |
-| `private_question_chars` / `deathmatch_evidence_chars` | 1024 / 240 per position |
-
-Host limits on task depth, payloads and model context also apply. Each inference receives
-the full projected conversation. Task references reduce transport volume only.
-
-## Development and compatibility
-
-Plexus subscriptions load on the local LegionIO 1.9.55 checkout. The full integration
-suite exercises Tasker, Conditioner and Transformer 0.4.0 on their matching LegionIO
-revision `ca58b86668d0e8fe65741909727249d2a95d8add`. The chain requires the host to
-preserve task metadata and results. A clean checkout in the monorepo can prepare that
-test dependency without switching the sibling checkout.
-
-```sh
-mkdir -p tmp .ci-dependencies
-mkdir .ci-dependencies/legionio
-git -C ../../LegionIO archive ca58b86668d0e8fe65741909727249d2a95d8add lib legionio.gemspec | tar -x -C .ci-dependencies/legionio
-bundle lock --local
-bundle check
-bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
-bundle exec rubocop -A
-```
-
-The local setup commands assume the other dependencies are cached. The Gemfile prefers a prepared `.ci-dependencies/<gem>` directory, then companion checkouts.
-The packaged gem contains the extension and relationship template. Its dependency declarations
-contain no local paths.
-
-Two upstream integration details remain on the tested revision. The host batch expects
-`LexRegister#opts`, which the tested transport lacks. Verify registration before provisioning.
-The pooled Lite startup also closed some consumer channels before activation. The Lite
-fixtures activate stock subscriptions on one thread. The RabbitMQ verifier exercises the
-real host pool. Neither path patches the host.
+Find each terminal task under the root `master_id`. Its result has `continue: false`.
+Use `Converse.history(run_id:, terminal_id:, offset: 0, limit: 8)` to read a page of
+public turns. Retain the task records while a run or its history is needed. Intermediate
+task records can contain private review data.
 
 ## License
 

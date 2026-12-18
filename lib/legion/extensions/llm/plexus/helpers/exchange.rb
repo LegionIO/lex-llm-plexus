@@ -1,0 +1,42 @@
+# frozen_string_literal: true
+
+require 'digest'
+require 'legion/extensions/helpers/lex'
+require 'legion/extensions/llm/plexus/helpers/dispatcher'
+require 'legion/extensions/llm/plexus/helpers/perspective'
+
+module Legion
+  module Extensions
+    module Llm
+      module Plexus
+        module Helpers
+          # Both entry runners and Tasker children use this single model boundary.
+          module Exchange
+            include Legion::Extensions::Helpers::Lex
+
+            def play!(session:, plan:, transcript:, receipts:, fleet:, review:, advice: nil, task_id: nil, **)
+              index = transcript.size
+              speaker = plan.speaker(index: index)
+              request = Legion::Extensions::Llm::Plexus::Helpers::Perspective.render(
+                transcript: transcript, participant: speaker, session: session,
+                scramble_after: plan.scramble_after, attribution: plan.attribution
+              )
+              request[:messages].last[:content] << "\n\nPrivate review evidence\n" << json_dump(advice) if advice
+              digest = Digest::SHA256.hexdigest(json_dump(request))
+              log.debug { "[llm][plexus] action=turn session=#{session.id} turn=#{index + 1} seat=#{speaker.id} fleet=#{fleet}" }
+              turn = Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.dispatch(
+                participant: speaker, request: request, session: session, fleet: fleet, review: review
+              )
+              return turn if turn[:question]
+
+              transcript.append!(producer: speaker.id, **turn.slice(:content, :usage, :observations))
+              receipt = plan.receipt(index: index, turn: turn, digest: digest)
+              receipts << (task_id ? receipt.merge(task_id: task_id).freeze : receipt)
+              turn
+            end
+          end
+        end
+      end
+    end
+  end
+end

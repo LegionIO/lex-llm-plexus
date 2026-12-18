@@ -1,0 +1,21 @@
+{
+  "runner_class": "Legion::Extensions::Llm::Plexus::Runners::Deathmatch",
+  "function": "deathmatch",
+  "generate_task": false,
+  "check_subtask": false,
+  "question": "A sprinkler has a hard cutoff after ten minutes. Twelve minutes have elapsed. Should the valve be closed?",
+  "participants": [
+    {
+      "id": "a",
+      "provider": "ollama",
+      "model": "qwen3:4b"
+    },
+    {
+      "id": "b",
+      "provider": "ollama",
+      "model": "llama3.2:3b"
+    }
+  ],
+  "max_turns": 2,
+  "fleet": false
+}

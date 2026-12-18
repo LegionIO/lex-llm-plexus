@@ -1,11 +1,12 @@
 # lex-llm-plexus — Build Plan (Epics → Stories → Tasks)
 
-## Local implementation status — 0.4.0
+## Local implementation status — 0.5.0
 
 The [README](README.md) describes the working LEX, registration requirements and verified
 host revision. The original planning notes below predate the native task implementation.
 Follow the public runner contracts and framework standards when extending this version.
 
+- [x] Synchronous default with inline private review, complete results and no task database.
 - [x] Native Converse, Deathmatch and Turn subscriptions with Tasker, Conditioner and Transformer.
 - [x] Role inversion, labeled panels, model substitutions and shared-prefix comparisons.
 - [x] Task-backed public transcript, paged history and per-turn route evidence.

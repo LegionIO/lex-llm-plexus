@@ -19,20 +19,25 @@ require 'legion/extensions/llm/plexus/runners/turn'
 module Legion
   module Extensions
     module Llm
-      # Tasker, Conditioner and Transformer run the conversation as a task chain.
+      # Complete a conversation in the calling runner unless the host opts into Tasker.
       module Plexus
         # The host preloads the LLM namespace before discovery. Let
         # Extensions.load_extension attach Core in Plexus's own phase.
+        extend Legion::Extensions::Helpers::Core
+
         def self.llm_required?
           true
         end
 
-        # Tasker owns the task schema. Plexus has no extra tables to migrate.
-        def self.data_required? # rubocop:disable Legion/Extension/DataRequiredWithoutMigrations
-          true
+        def self.data_required?
+          settings[:task_chains] == true
         end
 
-        # Only a framework task has the identity and relationships to start a chain.
+        def self.transport_required?
+          settings[:task_chains] == true
+        end
+
+        # The private review tool is offered only to a participant with a reviewer pair.
         def self.mcp_tools?
           false
         end
@@ -40,6 +45,7 @@ module Legion
         def self.default_settings
           {
             enabled:                   false,
+            task_chains:               false,
             default_mode:              :find_a_solution,
             max_turns:                 10,
             turn_limit:                80,
