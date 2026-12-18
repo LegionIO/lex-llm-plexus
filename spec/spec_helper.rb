@@ -14,5 +14,5 @@ require 'legion/extensions/llm/plexus'
 # The isolated fixtures start below the daemon's discovery phase.
 Legion::Extensions::Llm::Plexus.extend(Legion::Extensions::Core)
 Legion::Extensions::Llm::Plexus.build_settings
-# These fixtures exercise the optional task graph.
-Legion::Settings.loader.settings[:extensions][:llm][:plexus][:task_chains] = true
+# These fixtures exercise the optional task graph with explicit turn counts.
+Legion::Settings.loader.settings[:extensions][:llm][:plexus].merge!(task_chains: true, max_turns: 10, deathmatch_turns: 4)

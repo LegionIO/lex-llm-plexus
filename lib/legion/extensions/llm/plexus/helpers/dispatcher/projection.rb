@@ -100,8 +100,9 @@ module Legion
                     next unless LOCAL_SOURCES.include?(call.source) && names.include?(call.name)
                     next unless executed?(call: call, timeline: timeline)
 
-                    { name: call.name.dup.freeze, text: call.result[0, limit].freeze,
-                      truncated: call.result.length > limit }.freeze
+                    truncated = !limit.nil? && call.result.length > limit
+                    text = truncated ? call.result[0, limit] : call.result.dup
+                    { name: call.name.dup.freeze, text: text.freeze, truncated: truncated }.freeze
                   end.freeze
                 end
 

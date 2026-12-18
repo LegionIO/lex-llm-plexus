@@ -96,20 +96,22 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
   end
 
   it 'refuses a child from another master or a larger grant than its issuer recorded' do
-    run_pair do |report|
-      delegation = Legion::Extensions::Llm::Plexus::Helpers::Delegation
-      invalid = Legion::Extensions::Llm::Plexus::InvalidSessionError
-      source = report[:tasks].fetch(1)
-      issued = source.dig(:results, :next_turn, :plexus)
-      grant = issued[:review]
-      result = { session_id: issued[:session][:id], fleet: issued[:fleet] }
-      expect do
-        delegation.resume(state: issued, result: result, master_id: source[:master_id] + 1)
-      end.to raise_error(invalid, /requesting task/)
-      changed = issued.merge(review: grant.merge(available: grant[:available] + 1))
-      expect do
-        delegation.resume(state: changed, result: result, master_id: source[:master_id])
-      end.to raise_error(invalid, /requesting task/)
+    Legion::Settings.with_overlay(extensions: { llm: { plexus: { private_review_limit: 2 } } }) do
+      run_pair do |report|
+        delegation = Legion::Extensions::Llm::Plexus::Helpers::Delegation
+        invalid = Legion::Extensions::Llm::Plexus::InvalidSessionError
+        source = report[:tasks].fetch(1)
+        issued = source.dig(:results, :next_turn, :plexus)
+        grant = issued[:review]
+        result = { session_id: issued[:session][:id], fleet: issued[:fleet] }
+        expect do
+          delegation.resume(state: issued, result: result, master_id: source[:master_id] + 1)
+        end.to raise_error(invalid, /requesting task/)
+        changed = issued.merge(review: grant.merge(available: grant[:available] + 1))
+        expect do
+          delegation.resume(state: changed, result: result, master_id: source[:master_id])
+        end.to raise_error(invalid, /requesting task/)
+      end
     end
   end
 

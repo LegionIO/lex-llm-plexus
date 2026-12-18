@@ -4,7 +4,7 @@ Plexus runs a conversation between two or more models through LegionIO. Each sea
 its own statements as assistant messages and peers' statements as user messages. All
 seats receive the same question and discussion stance.
 
-**By default the runner finishes the conversation before returning.** It holds the transcript
+**By default the runner waits for every participant to finish.** It holds the transcript
 in memory and uses Legion's inference executor, registered providers and tool loop.
 Direct runs require no task database, RabbitMQ, Tasker, Conditioner or Transformer.
 
@@ -107,7 +107,7 @@ review = Legion::Extensions::Llm::Plexus::Runners::Deathmatch.deathmatch(
 | --- | --- |
 | `Converse.converse` | `answer`, `transcript`, `dispatches`, `usage` and any private review receipts |
 | `Converse.compare` | `control` and `scrambled` results, `shared_turns` and combined `usage` counting the opening once |
-| `Deathmatch.deathmatch` | `outcome` and both final `positions`, with a decision and bounded evidence per seat |
+| `Deathmatch.deathmatch` | `outcome` and both final `positions`, with a decision and evidence per seat |
 
 The [Converse and Deathmatch subscriptions](lib/legion/extensions/llm/plexus/actors)
 also accept normal LEX deliveries. One delivery runs the entire conversation in its
@@ -140,8 +140,8 @@ returns the failed prefix. A later failure in one branch leaves the other result
 
 ### Let the participants finish
 
-In synchronous mode, pass `max_turns: "until_done"` to `converse`, `compare` or
-`deathmatch` to run without a fixed reply count. Each model signals a final position
+Synchronous `converse`, `compare` and `deathmatch` calls default to
+`max_turns: "until_done"`. Each model signals a final position
 with `[[DONE]]` on the last line. A reply without that marker clears the votes.
 The speakers can finish in disagreement. Every seat must close before the run
 returns `completion: "all_done"`. The transcript retains the markers.
@@ -163,7 +163,7 @@ Use an integer when you need a predictable number of turns. Task chains require 
 
 ## Private reviews
 
-Supply `reviewers` as a pair of seats or an ordered list of pairs, one per level.
+Supply `reviewers` as a pair of seats or an ordered list of pairs.
 The model receives the `internal_adversarial_consensus` tool with these arguments.
 
 ```json
@@ -178,10 +178,12 @@ returns agreement, disagreement or unresolved, along with the reviewers' positio
 evidence. The requesting model receives that result in its **current tool call** and uses
 it to finish its answer. The peer sees only the public reply. The requesting model may
 repeat facts it learned. Review counts and usage are included in the operator results.
-The supplied pairs determine which levels may ask for a review. In an open-ended
-run those pairs can be consulted repeatedly, and the private discussions also
-run until both reviewers close. Fixed runs share a review budget. Both modes
-reject repeated ancestor questions and respect the configured reviewer depth.
+Open-ended discussions rotate through the supplied pairs as questions narrow.
+With one pair, the same two routes start a fresh private session at each level.
+The tool stays available without a fixed review count or depth. A reviewer can
+close with a decision, disagreement or insufficient evidence. A question that
+repeats an ancestor is rejected to prevent cycles. For fixed runs the supplied
+list specifies the available levels in order.
 Only review receipts, including nested receipts, go into the operator's result.
 
 Host policy controls tool execution. `observation_tools` specifies which successful,
@@ -214,17 +216,23 @@ Set these conversation controls under `extensions.llm.plexus`.
 | --- | --- |
 | `enabled` | `true` |
 | `task_chains` | `false` |
-| `max_turns` / `turn_limit` | 10 / 80 per branch for fixed counts |
+| `max_turns` / `deathmatch_turns` | `until_done` |
 | `temperature` | 0 |
 | `attribution` / `default_mode` | `merged` / `find_a_solution` |
-| `observation_tools` / `observation_chars` | empty / 2048 per observation |
-| `deathmatch_turns` / `deathmatch_turn_limit` | 4 / 12 for fixed counts |
-| `private_review_limit` / `private_review_depth` | 2 reviews in fixed runs / 2 levels |
-| `private_question_chars` / `deathmatch_evidence_chars` | 1024 / 240 per position |
+| `observation_tools` | empty |
+| `turn_limit` / `deathmatch_turn_limit` | unset, optional ceilings for explicit counts |
+| `private_review_limit` / `private_review_depth` | unset |
+| `observation_chars` / `deathmatch_evidence_chars` | unset |
+
+Plexus does not impose a question length or truncate evidence by default.
+The host owns tool execution, timeouts, repeated-call handling, context windows
+and provider limits. An open-ended call can continue to incur inference costs
+as long as the participants keep working.
 
 ## Optional persisted task chains
 
-Hosts using the 0.4.0 workflow can explicitly set `task_chains: true`. That path needs
+Hosts using the 0.4.0 workflow can explicitly set `task_chains: true` and numeric
+`max_turns` and `deathmatch_turns` in their extension settings. That path needs
 Legion Data, transport, `lex-lex`, Tasker, Conditioner and Transformer, with compatible
 task metadata and result persistence. The integration bundle uses LegionIO
 `ca58b86668d0e8fe65741909727249d2a95d8add` and version 0.4.0 of the three task stages.

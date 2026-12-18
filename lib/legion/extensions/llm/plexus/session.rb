@@ -22,7 +22,7 @@ module Legion
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'until_done requires synchronous execution' if config[:task_chains] == true
 
               turns = Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE
-            elsif !limit.is_a?(Integer) || !turns.is_a?(Integer) || !turns.between?(1, limit)
+            elsif !turns.is_a?(Integer) || !turns.positive? || !(limit.nil? || (limit.is_a?(Integer) && turns <= limit))
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'max_turns must be within the turn limit'
             end
 
@@ -37,7 +37,7 @@ module Legion
           end
 
           def self.validate_controls!(config:, **)
-            unless config[:observation_chars].is_a?(Integer) && config[:observation_chars].positive?
+            unless config[:observation_chars].nil? || (config[:observation_chars].is_a?(Integer) && config[:observation_chars].positive?)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'expected positive observation_chars'
             end
 

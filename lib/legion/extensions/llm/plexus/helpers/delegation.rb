@@ -21,8 +21,10 @@ module Legion
 
             def plan(reviewers:, config:, question: nil, **)
               levels = reviewers.is_a?(Array) && reviewers.first.is_a?(Array) ? reviewers : [reviewers]
-              depth = [config[:private_review_limit], config[:private_review_depth]].min
-              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid review depth or budget' unless levels.length.between?(1, depth)
+              bounds = [config[:private_review_limit], config[:private_review_depth]].compact
+              if levels.empty? || bounds.any? { |bound| !bound.is_a?(Integer) || levels.length > bound }
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid review depth or budget'
+              end
 
               pairs = levels.map do |pair|
                 seats = Legion::Extensions::Llm::Plexus::Session.seats(values: pair)
@@ -38,15 +40,15 @@ module Legion
               return unless state.key?(:review)
 
               review = state[:review]
-              unless review.is_a?(Hash) && review[:available].is_a?(Integer) &&
+              unless review.is_a?(Hash) &&
                      review[:pairs].is_a?(Array) && review[:trail].is_a?(Array) && review[:receipts].is_a?(Array)
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid review grant'
               end
 
               depth = review[:trail].size
-              limit = config[:private_review_limit]
-              unless depth + review[:pairs].size <= config[:private_review_depth] &&
-                     review[:available].between?(0, limit - depth - review[:receipts].size)
+              maximum = config[:private_review_depth]
+              unless (maximum.nil? || depth + review[:pairs].size <= maximum) &&
+                     within_budget?(review: review, limit: config[:private_review_limit], depth: depth)
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review budget exceeded'
               end
               return if depth.zero? && !review.key?(:request_task_id)
@@ -57,7 +59,7 @@ module Legion
 
             def offered?(state:, **)
               review = state[:review]
-              review && !state.key?(:advice) && review[:available].positive? && review[:pairs].any?
+              review && !state.key?(:advice) && (review[:available].nil? || review[:available].positive?) && review[:pairs].any?
             end
 
             def request(state:, turn:, task_id:, **)
@@ -73,7 +75,7 @@ module Legion
               )
               child = job.fetch(:next_turn).fetch(:plexus)
               child[:review] = {
-                pairs: review[:pairs].drop(1), available: review[:available] - 1, trail: [*review[:trail], digest],
+                pairs: review[:pairs].drop(1), available: review[:available]&.pred, trail: [*review[:trail], digest],
                 receipts: [], request_task_id: task_id, origin: review[:origin]
               }.compact
               job.merge(request_usage: turn.fetch(:usage))
@@ -107,6 +109,13 @@ module Legion
 
             private
 
+            def within_budget?(review:, limit:, depth: 0)
+              available = review[:available]
+              return limit.nil? if available.nil?
+
+              available.is_a?(Integer) && available >= 0 && (limit.nil? || available + depth + review[:receipts].size <= limit)
+            end
+
             def requesting_turn(review:, master_id:, child:)
               request_id = review.fetch(:request_task_id)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'missing review lineage' unless master_id && request_id.is_a?(Integer)
@@ -119,7 +128,7 @@ module Legion
               grant = issued&.fetch(:review, nil)
               unless grant && issued.dig(:session, :id) == child[:session_id] && issued[:fleet] == child[:fleet] &&
                      grant.except(:available, :receipts) == review.except(:available, :receipts) &&
-                     review[:available] <= grant[:available] - review[:receipts].size
+                     within_budget?(review: review, limit: grant[:available])
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review does not match its requesting task'
               end
 

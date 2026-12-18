@@ -34,7 +34,7 @@ module Legion
             SEATS = { type: 'array', minItems: 2, items: SEAT, description: 'Participants in speaking order.' }.freeze
             PAIR = SEATS.merge(maxItems: 2).freeze
             REVIEWERS = {
-              description: 'Optional pair of private reviewers, or one pair per allowed review depth.',
+              description: 'Optional reviewer pair or ordered list of pairs. Open-ended runs reuse the pairs in order for narrower questions.',
               oneOf:       [PAIR, { type: 'array', minItems: 1, items: PAIR }]
             }.freeze
             UNTIL_DONE = { type: 'string', enum: [Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE] }.freeze
@@ -42,8 +42,8 @@ module Legion
               seed:           { type: 'string', minLength: 1, description: 'The task that every participant receives.' },
               mode:           { type: 'string', enum: %w[find_a_solution adversarial agreement], description: 'Shared discussion stance.' },
               max_turns:      { oneOf:       [{ type: 'integer', minimum: 1 }, UNTIL_DONE],
-                                description: 'Total replies per branch including the opening, or until_done for synchronous discussion ' \
-                                             'until every seat closes. This also removes the fixed turn and call counts for granted reviews.' },
+                                description: 'Set an integer for a fixed number of replies including the opening. Synchronous runs default ' \
+                                             'to until_done, which lets each seat decide when to close.' },
               scramble_after: { type: 'integer', minimum: 1, description: 'Swap the opening authors after this many replies. Requires two seats.' },
               fleet:          FLEET
             }.freeze

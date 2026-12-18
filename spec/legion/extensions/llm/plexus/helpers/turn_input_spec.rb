@@ -5,7 +5,11 @@ require 'support/offline_inventory'
 require 'support/task_pipeline'
 
 RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::TurnInput do
-  let(:config) { Legion::Extensions::Llm::Plexus.default_settings.merge(task_chains: true) }
+  let(:config) do
+    Legion::Extensions::Llm::Plexus.default_settings.merge(
+      task_chains: true, deathmatch_evidence_chars: 48, private_review_limit: 3, observation_chars: 64
+    )
+  end
   let(:seats) do
     %w[timer sensor].map { |name| { id: name, provider: :offline, model: 'fixture', instance: name } }
   end

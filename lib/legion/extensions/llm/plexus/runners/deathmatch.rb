@@ -24,7 +24,8 @@ module Legion
                                       required:   %w[question participants]
                                     )
             definition :request, mcp_exposed: false,
-                                 desc:        'Ask two private reviewers to check one disputed claim. Omit fleet for a live, direct review. ' \
+                                 desc:        'Ask two private reviewers to check one distinct, narrower claim. Use direct evidence when available. ' \
+                                              'Omit fleet for a live, direct review. ' \
                                               'Set fleet=true for shared workers. Use the returned positions and evidence in your answer. ' \
                                               'The reviewers may disagree or be inconclusive. End your turn only if the tool returns status "requested".',
                                  inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
@@ -38,8 +39,6 @@ module Legion
 
               Legion::Extensions::Llm::Plexus::Helpers::Inputs.validate_fleet!(fleet: fleet)
               text = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: question, field: :question)
-              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review question too long' if text.length > settings[:private_question_chars]
-
               if settings[:task_chains] == true
                 { success: true, status: :requested, question: text, fleet: fleet }
               else

@@ -29,7 +29,7 @@ module Legion
             end
 
             def available?
-              @grant[:pairs].any? && (@open_ended || @grant[:available].positive?)
+              @grant[:pairs].any? && (@grant[:available].nil? || @grant[:available].positive?)
             end
 
             def review!(question:, fleet:, **)
@@ -38,16 +38,16 @@ module Legion
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review unavailable or repeated question'
               end
 
-              @grant[:available] -= 1 unless @open_ended
+              @grant[:available] -= 1 if @grant[:available]
               child = @grant.merge(
-                pairs: @grant[:pairs].drop(1), trail: [*@grant[:trail], digest], receipts: []
+                pairs: next_pairs, trail: [*@grant[:trail], digest], receipts: []
               )
               report = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
                 question: question, participants: @grant[:pairs].first,
                 max_turns: (@open_ended ? Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE : nil), config: settings,
                 fleet: fleet, grant: child
               )
-              @grant[:available] = child[:available] unless @open_ended
+              @grant[:available] = child[:available]
               receipt = report.slice(:session_id, :turns, :status, :outcome, :usage, :fleet, :reviews, :completion, :error)
               @receipts << receipt.merge(depth: child[:trail].size, turn: @turn, question_sha256: digest).freeze
               log.info do
@@ -55,6 +55,18 @@ module Legion
                   "turn=#{@turn} replies=#{report[:turns]} status=#{report[:status]} outcome=#{report[:outcome]}"
               end
               report.slice(:success, :outcome, :positions, :error)
+            end
+
+            private
+
+            # A fresh reviewer session may reuse only the routes the caller granted.
+            def next_pairs
+              return @grant[:pairs].drop(1) unless @open_ended
+
+              depth = settings[:private_review_depth]
+              return [] if depth && @grant[:trail].length + 1 >= depth
+
+              @grant[:pairs].rotate
             end
           end
         end

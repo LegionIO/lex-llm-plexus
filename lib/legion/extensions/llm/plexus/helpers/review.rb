@@ -35,28 +35,33 @@ module Legion
               end
 
               open_ended = Legion::Extensions::Llm::Plexus::Helpers::Completion.open?(turns: turns)
-              unless open_ended || (turns.is_a?(Integer) && turns.between?(2, config[:deathmatch_turn_limit]))
+              ceiling = config[:deathmatch_turn_limit]
+              unless open_ended || (turns.is_a?(Integer) && turns >= 2 && (ceiling.nil? || turns <= ceiling))
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid deathmatch turn budget'
               end
 
-              return if limit.is_a?(Integer) && limit.between?(1, config[:deathmatch_evidence_chars])
+              maximum = config[:deathmatch_evidence_chars]
+              return if limit.nil? && maximum.nil?
+              return if limit.is_a?(Integer) && limit.positive? && (maximum.nil? || limit <= maximum)
 
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid review evidence limit'
             end
 
             def self.prompt(question:, limit:, turns: nil, **)
+              size = " in at most #{limit} characters" unless limit.nil?
               text = <<~PROMPT.chomp
                 #{question}
 
                 Test the claim against the available evidence. Use unresolved if evidence is insufficient.
-                End every reply with exactly two public lines. Choose one lower-case decision.
+                Give your position in two plain lines. Choose one lower-case decision.
                 Decision: yes|no|unresolved
-                Evidence: one observation or missing fact in at most #{limit} characters
+                Evidence: the supporting evidence or missing facts#{size}
               PROMPT
               return text unless Legion::Extensions::Llm::Plexus::Helpers::Completion.open?(turns: turns)
 
               "#{text}\nWhen your decision is final, append [[DONE]] on its own line after Evidence. " \
-                'When private review is available, use it to test narrower disputed premises without delegating this question back.'
+                'Resolve the claim directly from primary sources when possible. Delegate only a distinct, narrower, ' \
+                'still-disputed premise. Never delegate the same question or pass on an instruction to delegate.'
             end
 
             def self.report(result:, limit:, **)
@@ -78,7 +83,7 @@ module Legion
                 next UNRESOLVED unless match
 
                 evidence = match[2]
-                next UNRESOLVED if evidence.length > limit || evidence.match?(/\A[[:space:]]*\z/)
+                next UNRESOLVED if (limit && evidence.length > limit) || evidence.match?(/\A[[:space:]]*\z/)
 
                 { decision: match[1].to_sym, evidence: evidence.freeze }.freeze
               end

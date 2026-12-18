@@ -46,12 +46,12 @@ module Legion
 
             def page(run_id:, terminal_id:, offset:, limit:, **)
               unless run_id.is_a?(String) && terminal_id.is_a?(Integer) && terminal_id.positive? &&
-                     offset.is_a?(Integer) && offset >= 0 && limit.is_a?(Integer) && limit.between?(1, settings[:turn_limit])
+                     offset.is_a?(Integer) && offset >= 0 && valid_page_size?(limit: limit)
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid history query'
               end
 
               master_id, result = public_branch(terminal_id: terminal_id, run_id: run_id)
-              ids = result[:turn_task_ids].slice(offset, limit)
+              ids = limit.nil? ? result[:turn_task_ids][offset..] : result[:turn_task_ids].slice(offset, limit)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid history offset' unless ids
 
               items = records(master_id: master_id, run_id: run_id, session_id: result[:session_id], task_ids: ids, offset: offset)
@@ -61,6 +61,13 @@ module Legion
             end
 
             private
+
+            def valid_page_size?(limit:)
+              ceiling = settings[:turn_limit]
+              return ceiling.nil? if limit.nil?
+
+              limit.is_a?(Integer) && limit.positive? && (ceiling.nil? || limit <= ceiling)
+            end
 
             def public_branch(terminal_id:, run_id:)
               task = turn_tasks.where(id: terminal_id, status: [task_status(name: :completed), task_status(name: :failed)])

@@ -34,7 +34,7 @@ module Legion
                 Legion::Extensions::Llm::Plexus::Helpers::Dispatcher::Projection.project(
                   inference: inference, response: response,
                   observation_tools: settings[:observation_tools], review: review && settings[:task_chains] == true,
-                  observation_chars: session.metadata.fetch(:observation_chars)
+                  observation_chars: session.metadata[:observation_chars]
                 )
               rescue Legion::LLM::LLMError, Timeout::Error, IOError, SystemCallError => e
                 # Preserve the cause locally. The enclosing runner handles the

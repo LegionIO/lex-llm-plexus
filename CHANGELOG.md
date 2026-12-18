@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.0] - 2026-12-18
+
+- Default synchronous conversations and private reviews to participant-controlled
+  completion. Pass a positive turn count to request fixed-length work.
+- Remove the question-length check and default ceilings on reply counts,
+  evidence, shared observations, review requests and nesting. A reviewer can
+  ask a narrower question using the next approved pair in rotation.
+- Keep tool permission checks, ancestor-cycle detection and private review
+  isolation. Task chains require explicit numeric turn counts.
+
 ## [0.6.1] - 2026-12-18
 
 - Preserve completed model replies after a recorded server tool failure. Require
