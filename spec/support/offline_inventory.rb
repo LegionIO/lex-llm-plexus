@@ -84,7 +84,7 @@ class PlexusOfflineInventory
       [operation, Legion::Extensions::Llm::Inventory::OperationEvidence.new(operation: operation, status: status, source: :provider_implementation)]
     end
     unknown = Legion::Extensions::Llm::Inventory::ValueEvidence.new(status: :unknown, source: :absent)
-    window = Legion::Extensions::Llm::Inventory::ValueEvidence.new(status: :known, value: 16_384, source: :provider_catalog)
+    window = Legion::Extensions::Llm::Inventory::ValueEvidence.new(status: :known, value: 131_072, source: :provider_catalog)
     capabilities = {}
     if tools
       capabilities[:tools] = Legion::Extensions::Llm::Inventory::CapabilityEvidence.new(

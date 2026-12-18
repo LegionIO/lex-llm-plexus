@@ -23,11 +23,12 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     expect(state[:session][:participants].map { |seat| seat[:id] }).to eq(%w[a b])
   end
 
-  it 'takes defaults and limits only from the Plexus extension settings' do
+  it 'captures the turn controls without carrying a legacy output limit' do
     Legion::Settings.with_overlay(extensions: { llm: { plexus: { max_turns: 3, turn_limit: 4, temperature: 0.2, max_tokens: 178 } } }) do
       session = start.fetch(:next_turn).fetch(:plexus).fetch(:session)
       expect(session).to include(max_turns: 3)
-      expect(session[:metadata]).to include(temperature: 0.2, max_tokens: 178)
+      expect(session[:metadata]).to include(temperature: 0.2)
+      expect(session[:metadata]).not_to have_key(:max_tokens)
       expect { start(max_turns: 5) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
     end
   end

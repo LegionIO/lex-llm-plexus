@@ -1,6 +1,14 @@
 # Changelog
 
-## [0.5.0] - Unreleased
+## [0.5.1] - 2026-12-18
+
+- Enable Plexus by default when the host loads the extension. Set
+  `extensions.llm.plexus.enabled` to `false` to disable it. Conversations
+  still run synchronously unless the host opts into task chains.
+- Let `legion-llm` apply `llm.max_output_tokens` on each inference. Plexus
+  no longer sets or carries its own `max_tokens` limit between turns.
+
+## [0.5.0] - 2026-12-18
 
 - Run conversations, comparisons and private reviews synchronously by default.
   Return the transcript, dispatch receipts and usage in the original runner call.

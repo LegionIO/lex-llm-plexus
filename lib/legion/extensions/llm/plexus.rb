@@ -44,14 +44,13 @@ module Legion
 
         def self.default_settings
           {
-            enabled:                   false,
+            enabled:                   true,
             task_chains:               false,
             default_mode:              :find_a_solution,
             max_turns:                 10,
             turn_limit:                80,
             attribution:               :merged,
             temperature:               0,
-            max_tokens:                1024,
             deathmatch_turns:          4,
             deathmatch_turn_limit:     12,
             deathmatch_evidence_chars: 240,

@@ -10,7 +10,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
   let(:session) do
     Legion::Extensions::Llm::Plexus::Session.build(
       seed: 'Check the soil', participants: [seat, seat.with(id: :b)], mode: :find_a_solution,
-      max_turns: 2, metadata: { max_tokens: 128, temperature: 0, observation_chars: 8 }
+      max_turns: 2, metadata: { temperature: 0, observation_chars: 8 }
     )
   end
   let(:reading) do

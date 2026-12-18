@@ -31,7 +31,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
     expect(described_class.mcp_tools?).to be(false)
   end
 
-  it 'exposes a default settings hash' do
-    expect(described_class.default_settings).to be_a(Hash)
+  it 'enables synchronous runs by default' do
+    expect(described_class.default_settings).to include(enabled: true, task_chains: false)
   end
 end

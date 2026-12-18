@@ -13,7 +13,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
   let(:session) do
     Legion::Extensions::Llm::Plexus::Session.build(
       id: 'session-123', seed: 'open the discussion', mode: :find_a_solution, max_turns: 2,
-      metadata: { max_tokens: 257, temperature: 0.25, observation_chars: 3 },
+      metadata: { temperature: 0.25, observation_chars: 3 },
       participants: [participant, participant.with(id: :beta, model: 'model-b')]
     )
   end
@@ -64,7 +64,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
     it 'builds a service request with a canonical transcript and leaves tools to the host' do
       dispatch do |inference|
         expect(inference.routing).not_to have_key(:instance)
-        expect(inference.tokens).to eq(max: 257)
+        expect(inference.tokens).to eq(max: Legion::Settings[:llm][:max_output_tokens])
         expect(inference.generation).to eq(temperature: 0.25)
         expect(inference.tools).to be_nil
         expect(inference.tool_choice).to eq(mode: :auto)

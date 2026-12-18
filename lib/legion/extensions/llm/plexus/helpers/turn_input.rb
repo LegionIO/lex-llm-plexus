@@ -125,7 +125,7 @@ module Legion
                 controls = session.metadata
                 Legion::Extensions::Llm::Plexus::Session.validate_controls!(config: controls)
                 return if controls[:baseline].is_a?(String) && !controls[:baseline].strip.empty? &&
-                          controls[:max_tokens] <= config[:max_tokens] && controls[:observation_chars] <= config[:observation_chars]
+                          controls[:observation_chars] <= config[:observation_chars]
 
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid turn controls'
               end

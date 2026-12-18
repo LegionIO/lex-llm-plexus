@@ -162,7 +162,6 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
 
   it 'stops disabled requests even if discovery happened before extension defaults were merged' do
     seats.each { |seat| inventory.publish(**seat) }
-    expect(described_class.default_settings[:enabled]).to be(false)
     report = Legion::Settings.with_overlay(extensions: { llm: { plexus: { enabled: false } } }) { dispatch }
     expect(report[:root]).to include(success: false, status: 'task.failed', result: include(error: { code: :plexus_disabled }))
     expect(report[:tasks].size).to eq(1)

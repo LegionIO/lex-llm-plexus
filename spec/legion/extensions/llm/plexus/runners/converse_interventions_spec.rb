@@ -208,9 +208,9 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     end
 
     it 'preserves the captured controls across settings changes and both sides of the fork' do
-      original = described_class.settings.slice(:modes, :max_tokens, :temperature)
+      original = described_class.settings.slice(:modes, :temperature)
       inventory.publish(**seats.first) do |model:, **|
-        described_class.settings.merge!(modes: { find_a_solution: 'new stance' }, max_tokens: original[:max_tokens] + 1, temperature: 0.9)
+        described_class.settings.merge!(modes: { find_a_solution: 'new stance' }, temperature: 0.9)
         Legion::Extensions::Llm::Canonical::Response.build(model: model, text: 'timer', stop_reason: :end_turn)
       end
       inventory.publish(**seats.last)
@@ -220,7 +220,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
                                                          include(status: 'completed', branch: 'scrambled'))
       controls = report[:tasks].filter_map { |task| task.dig(:function_args, :plexus, :session, :metadata) }
       expect(controls.size).to eq(10)
-      expect(controls.uniq).to contain_exactly(include(original.slice(:temperature, :max_tokens)))
+      expect(controls.uniq).to contain_exactly(include(temperature: original[:temperature]))
       system = inventory.calls.map { |call| call[:messages].find { |msg| msg.role == :system }.content }
       expect(system.uniq).to contain_exactly(a_string_including(original[:modes][:find_a_solution]))
     ensure

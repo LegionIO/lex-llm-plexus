@@ -26,16 +26,15 @@ module Legion
             baseline = Legion::Extensions::Llm::Plexus::Helpers::Modes.baseline_for(
               mode: session.mode, seed: session.seed, instructions: config[:modes]
             )
-            controls = config.slice(:temperature, :max_tokens, :observation_chars)
+            controls = config.slice(:temperature, :observation_chars)
             session.with(metadata: controls.merge(baseline: baseline))
           end
 
           def self.validate_controls!(config:, **)
-            %i[max_tokens observation_chars].each do |key|
-              next if config[key].is_a?(Integer) && config[key].positive?
-
-              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, "expected positive #{key}"
+            unless config[:observation_chars].is_a?(Integer) && config[:observation_chars].positive?
+              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'expected positive observation_chars'
             end
+
             temperature = config[:temperature]
             return if [Integer, Float].include?(temperature.class) && temperature.finite? && temperature >= 0
 

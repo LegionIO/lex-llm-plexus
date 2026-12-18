@@ -55,7 +55,6 @@ module Legion
                     instance: participant.instance,
                     tier:     (:fleet if fleet)
                   }.compact,
-                  tokens:          { max: session.metadata.fetch(:max_tokens) },
                   generation:      { temperature: session.metadata.fetch(:temperature) },
                   tools:           review ? [review_definition] : nil,
                   extra:           { debate: false },

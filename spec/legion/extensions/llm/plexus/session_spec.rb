@@ -28,7 +28,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Session do
     it 'restores a run with its original id, route pins and frozen controls' do
       payload = session.to_h
       expect(payload[:participants].first).to eq(id: :l1, model: 'model-a', provider: 'anthropic', instance: nil)
-      expect(payload[:metadata].keys).to contain_exactly(:baseline, :max_tokens, :temperature, :observation_chars)
+      expect(payload[:metadata].keys).to contain_exactly(:baseline, :temperature, :observation_chars)
 
       wire = Legion::JSON.load(Legion::JSON.dump(payload))
       wire[:extra] = 'ignore'

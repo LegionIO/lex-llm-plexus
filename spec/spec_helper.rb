@@ -15,4 +15,4 @@ require 'legion/extensions/llm/plexus'
 Legion::Extensions::Llm::Plexus.extend(Legion::Extensions::Core)
 Legion::Extensions::Llm::Plexus.build_settings
 # These fixtures exercise the optional task graph.
-Legion::Settings.loader.settings[:extensions][:llm][:plexus].merge!(enabled: true, task_chains: true)
+Legion::Settings.loader.settings[:extensions][:llm][:plexus][:task_chains] = true

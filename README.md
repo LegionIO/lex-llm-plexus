@@ -4,7 +4,7 @@ Plexus runs a conversation between two or more models through LegionIO. Each sea
 its own statements as assistant messages and peers' statements as user messages. All
 seats receive the same question and discussion stance.
 
-**In 0.5.0 the runner finishes the conversation before returning.** It holds the transcript
+**By default the runner finishes the conversation before returning.** It holds the transcript
 in memory and uses Legion's inference executor, registered providers and tool loop.
 Direct runs require no task database, RabbitMQ, Tasker, Conditioner or Transformer.
 
@@ -16,18 +16,9 @@ Add the extension to the host bundle with a path to this checkout. Use Ruby 3.4+
 gem 'lex-llm-plexus', path: '../extensions-ai/lex-llm-plexus'
 ```
 
-Enable Plexus in the host's settings, include `lex-llm-plexus` in any extension allowlist,
-and start or reload the host with its configured LLM providers.
-
-```json
-{
-  "extensions": {
-    "llm": {
-      "plexus": { "enabled": true, "task_chains": false }
-    }
-  }
-}
-```
+Include `lex-llm-plexus` in any extension allowlist and start the host with its configured
+LLM providers. Plexus 0.5.1 enables synchronous runs by default. An explicit
+`extensions.llm.plexus.enabled` setting of `false` still disables the extension.
 
 Use your normal authenticated LegionIO client. The examples below use the local API
 and assume the caller has access. If your host enforces RBAC, the caller needs permission
@@ -185,15 +176,19 @@ its route. Use `dispatches[].route.dispatch_path` to check which path served a p
 
 ## Settings
 
-Set these values under `extensions.llm.plexus`. Inference and context limits set by the
-host still apply.
+Plexus leaves the output limit to `legion-llm`. Each inference uses the host's
+`llm.max_output_tokens` for routing, and the selected provider's output ceiling
+can lower the limit at dispatch. This applies to direct calls, Fleet and private reviews.
+The former Plexus `max_tokens` setting has no effect.
+
+Set these conversation controls under `extensions.llm.plexus`.
 
 | Setting | Default |
 | --- | --- |
-| `enabled` | `false` |
+| `enabled` | `true` |
 | `task_chains` | `false` |
 | `max_turns` / `turn_limit` | 10 / 80 per branch |
-| `max_tokens` / `temperature` | 1024 / 0 |
+| `temperature` | 0 |
 | `attribution` / `default_mode` | `merged` / `find_a_solution` |
 | `observation_tools` / `observation_chars` | empty / 2048 per observation |
 | `deathmatch_turns` / `deathmatch_turn_limit` | 4 / 12 |
