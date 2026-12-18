@@ -26,7 +26,8 @@ module Legion
                                               'Use direct calls or fleet=true for both branches.',
                                  inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
                                    properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::OPENING.merge(
-                                     participants: Legion::Extensions::Llm::Plexus::Helpers::Inputs::PAIR
+                                     participants: Legion::Extensions::Llm::Plexus::Helpers::Inputs::PAIR,
+                                     reviewers:    Legion::Extensions::Llm::Plexus::Helpers::Inputs::REVIEWERS
                                    ), required: %w[seed participants scramble_after]
                                  )
             definition :history, mcp_exposed: false, idempotent: true, desc: 'Read a page of public turns from a terminal branch.'
@@ -54,12 +55,12 @@ module Legion
               { success: false, error: { code: :history_unavailable } }
             end
 
-            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: nil, fleet: false, **)
+            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: nil, reviewers: nil, fleet: false, **)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'comparison needs a scramble boundary' unless scramble_after.is_a?(Integer)
 
               Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
                 config: settings, seed: seed, participants: participants, mode: mode, max_turns: max_turns,
-                fork_after: scramble_after, fleet: fleet
+                fork_after: scramble_after, reviewers: reviewers, fleet: fleet
               )
             end
           end

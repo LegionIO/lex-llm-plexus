@@ -2,6 +2,7 @@
 
 require 'securerandom'
 require 'legion/extensions/llm/plexus/errors'
+require 'legion/extensions/llm/plexus/helpers/completion'
 require 'legion/extensions/llm/plexus/helpers/modes'
 require 'legion/extensions/llm/plexus/helpers/snapshot'
 require 'legion/extensions/llm/plexus/participant'
@@ -17,7 +18,11 @@ module Legion
             validate_controls!(config: config)
             limit = config[:turn_limit]
             turns = max_turns.nil? ? config[:max_turns] : max_turns
-            unless limit.is_a?(Integer) && turns.is_a?(Integer) && turns.between?(1, limit)
+            if Legion::Extensions::Llm::Plexus::Helpers::Completion.open?(turns: turns)
+              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'until_done requires synchronous execution' if config[:task_chains] == true
+
+              turns = Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE
+            elsif !limit.is_a?(Integer) || !turns.is_a?(Integer) || !turns.between?(1, limit)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'max_turns must be within the turn limit'
             end
 
@@ -26,6 +31,7 @@ module Legion
             baseline = Legion::Extensions::Llm::Plexus::Helpers::Modes.baseline_for(
               mode: session.mode, seed: session.seed, instructions: config[:modes]
             )
+            baseline = "#{baseline}\n\n#{Legion::Extensions::Llm::Plexus::Helpers::Completion::INSTRUCTIONS}" if session.open_ended?
             controls = config.slice(:temperature, :observation_chars)
             session.with(metadata: controls.merge(baseline: baseline))
           end
@@ -52,6 +58,10 @@ module Legion
             super.merge(participants: participants.map { |seat| seat.to_h.except(:system_baseline) })
           end
 
+          def open_ended?
+            max_turns == Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE
+          end
+
           def self.from_h(value:, **)
             unless value.is_a?(Hash) && members.all? { |field| value.key?(field) }
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'incomplete session'
@@ -61,8 +71,8 @@ module Legion
           end
 
           def initialize(id:, participants:, mode:, seed:, max_turns:, metadata:, **)
-            unless max_turns.is_a?(Integer) && max_turns.positive?
-              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'max_turns must be a positive integer'
+            unless (max_turns.is_a?(Integer) && max_turns.positive?) || max_turns == Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE
+              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'max_turns must be a positive integer or until_done'
             end
 
             selected_mode = Legion::Extensions::Llm::Plexus::Helpers::Modes::MODES.find do |name|

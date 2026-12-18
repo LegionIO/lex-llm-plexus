@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/llm/plexus/errors'
+require 'legion/extensions/llm/plexus/helpers/completion'
 
 module Legion
   module Extensions
@@ -36,10 +37,13 @@ module Legion
               description: 'Optional pair of private reviewers, or one pair per allowed review depth.',
               oneOf:       [PAIR, { type: 'array', minItems: 1, items: PAIR }]
             }.freeze
+            UNTIL_DONE = { type: 'string', enum: [Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE] }.freeze
             OPENING = {
               seed:           { type: 'string', minLength: 1, description: 'The task that every participant receives.' },
               mode:           { type: 'string', enum: %w[find_a_solution adversarial agreement], description: 'Shared discussion stance.' },
-              max_turns:      { type: 'integer', minimum: 1, description: 'Total public replies per branch, including the shared opening.' },
+              max_turns:      { oneOf:       [{ type: 'integer', minimum: 1 }, UNTIL_DONE],
+                                description: 'Total replies per branch including the opening, or until_done for synchronous discussion ' \
+                                             'until every seat closes. This also removes the fixed turn and call counts for granted reviews.' },
               scramble_after: { type: 'integer', minimum: 1, description: 'Swap the opening authors after this many replies. Requires two seats.' },
               fleet:          FLEET
             }.freeze
@@ -57,7 +61,8 @@ module Legion
             ).freeze
             DEATHMATCH = {
               question: QUESTION, participants: PAIR, reviewers: REVIEWERS, fleet: FLEET,
-              max_turns: { type: 'integer', minimum: 2, description: 'Total reviewer replies, across both seats.' }
+              max_turns: { oneOf:       [{ type: 'integer', minimum: 2 }, UNTIL_DONE],
+                           description: 'Total reviewer replies across both seats, or until_done to let both reviewers close.' }
             }.freeze
 
             def self.schema(properties:, required:, **)

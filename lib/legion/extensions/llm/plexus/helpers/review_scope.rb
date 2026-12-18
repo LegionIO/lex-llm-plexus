@@ -2,6 +2,7 @@
 
 require 'digest'
 require 'legion/extensions/helpers/lex'
+require 'legion/extensions/llm/plexus/helpers/completion'
 require 'legion/extensions/llm/plexus/helpers/review'
 
 module Legion
@@ -15,14 +16,20 @@ module Legion
             include Legion::Extensions::Helpers::Lex
 
             attr_reader :receipts
+            attr_writer :turn
 
-            def initialize(grant:, **)
+            def initialize(grant:, open_ended: false, **)
               @grant = grant
+              @open_ended = open_ended
               @receipts = grant.fetch(:receipts)
             end
 
+            def branch_grant
+              @grant.merge(receipts: @receipts.dup)
+            end
+
             def available?
-              @grant[:available].positive? && @grant[:pairs].any?
+              @grant[:pairs].any? && (@open_ended || @grant[:available].positive?)
             end
 
             def review!(question:, fleet:, **)
@@ -31,16 +38,22 @@ module Legion
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review unavailable or repeated question'
               end
 
-              @grant[:available] -= 1
+              @grant[:available] -= 1 unless @open_ended
               child = @grant.merge(
                 pairs: @grant[:pairs].drop(1), trail: [*@grant[:trail], digest], receipts: []
               )
               report = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
-                question: question, participants: @grant[:pairs].first, max_turns: nil, config: settings,
+                question: question, participants: @grant[:pairs].first,
+                max_turns: (@open_ended ? Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE : nil), config: settings,
                 fleet: fleet, grant: child
               )
-              @grant[:available] = child[:available]
-              @receipts << report.slice(:session_id, :turns, :status, :outcome, :usage, :fleet).merge(depth: child[:trail].size).freeze
+              @grant[:available] = child[:available] unless @open_ended
+              receipt = report.slice(:session_id, :turns, :status, :outcome, :usage, :fleet, :reviews, :completion)
+              @receipts << receipt.merge(depth: child[:trail].size, turn: @turn, question_sha256: digest).freeze
+              log.info do
+                "[llm][plexus] action=review session=#{report[:session_id]} depth=#{child[:trail].size} " \
+                  "turn=#{@turn} replies=#{report[:turns]} outcome=#{report[:outcome]}"
+              end
               report.slice(:success, :outcome, :positions, :error)
             end
           end

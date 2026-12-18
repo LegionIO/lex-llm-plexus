@@ -22,7 +22,7 @@ module Legion
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'unknown attribution' unless @attribution
 
               @seats = session.participants
-              @changes = index_substitutions(entries: substitutions, limit: session.max_turns)
+              @changes = index_substitutions(entries: substitutions, limit: session.open_ended? ? nil : session.max_turns)
               @substitutions = @changes.map do |turn, route|
                 route[:speaker].to_h.slice(:provider, :model, :instance).compact.merge(turn: turn, persist: route[:persist])
               end.freeze
@@ -60,20 +60,20 @@ module Legion
               return if scramble_after.nil?
 
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'a scramble requires exactly two seats' unless session.participants.length == 2
-              return if scramble_after.is_a?(Integer) && scramble_after.between?(1, session.max_turns - 1)
+              return if scramble_after.is_a?(Integer) && scramble_after.positive? && (session.open_ended? || scramble_after < session.max_turns)
 
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'scramble_after must fall between turns'
             end
 
             def index_substitutions(entries:, limit:)
-              unless entries.is_a?(Array) && entries.size <= limit
+              unless entries.is_a?(Array) && (limit.nil? || entries.size <= limit)
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'expected at most one substitution per turn'
               end
 
               entries.each_with_object({}) do |entry, by_turn|
                 attributes = normalize_substitution(entry: entry)
                 turn = attributes[:turn]
-                unless turn.is_a?(Integer) && turn.between?(1, limit) && !by_turn.key?(turn)
+                unless turn.is_a?(Integer) && turn.positive? && (limit.nil? || turn <= limit) && !by_turn.key?(turn)
                   raise Legion::Extensions::Llm::Plexus::InvalidSessionError,
                         'substitution needs a unique in-range turn'
                 end

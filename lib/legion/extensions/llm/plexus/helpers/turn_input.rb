@@ -97,7 +97,7 @@ module Legion
               def validate!(state:, session:, config:, **)
                 Legion::Extensions::Llm::Plexus::Helpers::Inputs.validate_fleet!(fleet: state[:fleet])
                 ids = state[:turn_task_ids]
-                unless session.max_turns <= config[:turn_limit] && ids.is_a?(Array) && ids.length < session.max_turns &&
+                unless !session.open_ended? && session.max_turns <= config[:turn_limit] && ids.is_a?(Array) && ids.length < session.max_turns &&
                        ids.uniq.length == ids.length && ids.all? { |id| id.is_a?(Integer) && id.positive? }
                   raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid or exhausted turn input'
                 end

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0] - 2026-12-18
+
+- Accept `max_turns: "until_done"` for synchronous conversations, comparisons
+  and deathmatches. Each speaker must close the discussion. Fixed counts and
+  Tasker retain their existing behavior.
+- Give both comparison branches their own reviewer grants and closing votes.
+  Record nested reviews and count the shared opening and its reviews once.
+
 ## [0.5.1] - 2026-12-18
 
 - Enable Plexus by default when the host loads the extension. Set

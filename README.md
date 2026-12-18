@@ -17,7 +17,7 @@ gem 'lex-llm-plexus', path: '../extensions-ai/lex-llm-plexus'
 ```
 
 Include `lex-llm-plexus` in any extension allowlist and start the host with its configured
-LLM providers. Plexus 0.5.1 enables synchronous runs by default. An explicit
+LLM providers. Plexus enables synchronous runs by default. An explicit
 `extensions.llm.plexus.enabled` setting of `false` still disables the extension.
 
 Use your normal authenticated LegionIO client. The examples below use the local API
@@ -138,6 +138,29 @@ returns the failed prefix. A later failure in one branch leaves the other result
   route for one turn while preserving the seat. Add `persist: true` for future turns.
 - A transcript index starts at zero. Intervention and receipt turn numbers start at one.
 
+### Let the participants finish
+
+In synchronous mode, pass `max_turns: "until_done"` to `converse`, `compare` or
+`deathmatch` to run without a fixed reply count. Each model signals a final position
+with `[[DONE]]` on the last line. A reply without that marker clears the votes.
+The speakers can finish in disagreement. Every seat must close before the run
+returns `completion: "all_done"`. The transcript retains the markers.
+
+For example, this call shares four turns, then lets each branch end independently.
+
+```ruby
+comparison = Legion::Extensions::Llm::Plexus::Runners::Converse.compare(
+  seed: 'Which claims about this design survive a comparison with prior work?',
+  participants: seats, mode: :adversarial, scramble_after: 4,
+  max_turns: 'until_done', reviewers: [seats.reverse, seats], fleet: false
+)
+```
+
+Closing votes start over at the split. Both branches inherit the opening receipts
+and can initiate their own reviews. The comparison counts the shared work once.
+Open-ended runs can keep using inference until everyone closes or a dispatch fails.
+Use an integer when you need a predictable number of turns. Task chains require an integer.
+
 ## Private reviews
 
 Supply `reviewers` as a pair of seats or an ordered list of pairs, one per level.
@@ -155,7 +178,11 @@ returns agreement, disagreement or unresolved, along with the reviewers' positio
 evidence. The requesting model receives that result in its **current tool call** and uses
 it to finish its answer. The peer sees only the public reply. The requesting model may
 repeat facts it learned. Review counts and usage are included in the operator results.
-Depth, budget and repeated ancestor questions are checked inside the invocation.
+The supplied pairs determine which levels may ask for a review. In an open-ended
+run those pairs can be consulted repeatedly, and the private discussions also
+run until both reviewers close. Fixed runs share a review budget. Both modes
+reject repeated ancestor questions and respect the configured reviewer depth.
+Only review receipts, including nested receipts, go into the operator's result.
 
 Host policy controls tool execution. `observation_tools` specifies which successful,
 verified tool results may be shared as observations. It grants no execution permissions.
@@ -187,12 +214,12 @@ Set these conversation controls under `extensions.llm.plexus`.
 | --- | --- |
 | `enabled` | `true` |
 | `task_chains` | `false` |
-| `max_turns` / `turn_limit` | 10 / 80 per branch |
+| `max_turns` / `turn_limit` | 10 / 80 per branch for fixed counts |
 | `temperature` | 0 |
 | `attribution` / `default_mode` | `merged` / `find_a_solution` |
 | `observation_tools` / `observation_chars` | empty / 2048 per observation |
-| `deathmatch_turns` / `deathmatch_turn_limit` | 4 / 12 |
-| `private_review_limit` / `private_review_depth` | 2 reviews / 2 levels |
+| `deathmatch_turns` / `deathmatch_turn_limit` | 4 / 12 for fixed counts |
+| `private_review_limit` / `private_review_depth` | 2 reviews in fixed runs / 2 levels |
 | `private_question_chars` / `deathmatch_evidence_chars` | 1024 / 240 per position |
 
 ## Optional persisted task chains
