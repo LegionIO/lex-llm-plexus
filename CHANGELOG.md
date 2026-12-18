@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.1] - 2026-12-18
+
+- Preserve completed model replies after a recorded server tool failure. Require
+  a matching execution event and keep error details out of shared observations.
+- Include review status in the log and return the failure code and turn on a
+  failed review receipt so the operator can distinguish it from a split verdict.
+- Explain the host's repeated-call guard in the open-ended prompt.
+
 ## [0.6.0] - 2026-12-18
 
 - Accept `max_turns: "until_done"` for synchronous conversations, comparisons

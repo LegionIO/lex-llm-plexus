@@ -12,6 +12,8 @@ module Legion
             MARKER = '[[DONE]]'
             INSTRUCTIONS = <<~TEXT.strip.freeze
               Pursue the strongest remaining objection. Use the available tools to resolve factual disputes.
+              A failed lookup is not evidence. If it fails, try a different source or correct the query.
+              Repeating identical tool calls stops the current turn. State uncertainty if verification fails.
               There is no fixed number of turns. When you have no substantive challenge left, give your
               final position, then put [[DONE]] alone on the last line. You may finish in disagreement.
               If the other side closes and you have a new objection, raise it without the marker.

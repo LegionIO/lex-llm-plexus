@@ -50,7 +50,7 @@ module Legion
 
                 def review_request(calls:, timeline:)
                   name = Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME
-                  requests = calls.select { |call| call.name == name }
+                  requests = calls.select { |call| call.name == name && call.success? }
                   return if requests.empty?
 
                   call = requests.first
@@ -91,6 +91,10 @@ module Legion
                 def observations(calls:, timeline:, allowed:, limit:)
                   names = allowed.is_a?(Array) ? allowed.map(&:to_s) : []
                   calls.filter_map do |call|
+                    # The native loop retains earlier failed executions even when
+                    # the model recovered. They are terminal, never observations.
+                    next if recorded_failure?(call: call, timeline: timeline)
+
                     validate_call!(call: call)
                     next if call.name == Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME
                     next unless LOCAL_SOURCES.include?(call.source) && names.include?(call.name)
@@ -107,12 +111,17 @@ module Legion
                   raise Legion::Extensions::Llm::Plexus::DispatchError, 'unresolved tool call in final reply'
                 end
 
-                def executed?(call:, timeline:)
+                def recorded_failure?(call:, timeline:)
+                  call.error? && call.source && call.source != :client && call.result.is_a?(String) &&
+                    !call.id.to_s.empty? && executed?(call: call, timeline: timeline, status: :error)
+                end
+
+                def executed?(call:, timeline:, status: :success)
                   timeline.any? do |event|
                     next unless event[:category] == :tool && event[:key] == "tool:execute:#{call.name}"
 
                     data = event.fetch(:data)
-                    data[:tool_call_id] == call.id && data[:source_type] == call.source && data[:status] == :success
+                    data[:tool_call_id] == call.id && data[:source_type] == call.source && data[:status] == status
                   end
                 end
 

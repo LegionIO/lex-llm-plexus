@@ -48,11 +48,11 @@ module Legion
                 fleet: fleet, grant: child
               )
               @grant[:available] = child[:available] unless @open_ended
-              receipt = report.slice(:session_id, :turns, :status, :outcome, :usage, :fleet, :reviews, :completion)
+              receipt = report.slice(:session_id, :turns, :status, :outcome, :usage, :fleet, :reviews, :completion, :error)
               @receipts << receipt.merge(depth: child[:trail].size, turn: @turn, question_sha256: digest).freeze
               log.info do
                 "[llm][plexus] action=review session=#{report[:session_id]} depth=#{child[:trail].size} " \
-                  "turn=#{@turn} replies=#{report[:turns]} outcome=#{report[:outcome]}"
+                  "turn=#{@turn} replies=#{report[:turns]} status=#{report[:status]} outcome=#{report[:outcome]}"
               end
               report.slice(:success, :outcome, :positions, :error)
             end
