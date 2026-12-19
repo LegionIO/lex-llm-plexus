@@ -15,7 +15,7 @@ module Legion
             include Legion::Extensions::Helpers::Lex
             include Legion::Transport::Task::Protocol::Helper
 
-            PUBLIC_BRANCHES = %w[single prefix control scrambled].freeze
+            BRANCHES = %w[single prefix control scrambled review].freeze
 
             def turn_tasks
               runners = Legion::Data::Model::Runner.where(namespace: Legion::Extensions::Llm::Plexus::Runners::Turn.name)
@@ -50,7 +50,7 @@ module Legion
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid history query'
               end
 
-              master_id, result = public_branch(terminal_id: terminal_id, run_id: run_id)
+              master_id, result = terminal_branch(terminal_id: terminal_id, run_id: run_id)
               ids = limit.nil? ? result[:turn_task_ids][offset..] : result[:turn_task_ids].slice(offset, limit)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid history offset' unless ids
 
@@ -69,13 +69,13 @@ module Legion
               limit.is_a?(Integer) && limit.positive? && (ceiling.nil? || limit <= ceiling)
             end
 
-            def public_branch(terminal_id:, run_id:)
+            def terminal_branch(terminal_id:, run_id:)
               task = turn_tasks.where(id: terminal_id, status: [task_status(name: :completed), task_status(name: :failed)])
                                .select(:master_id, :results).first
               result = json_load(task[:results]) if task && task[:master_id] && task[:results]
               unless result.is_a?(Hash) && result[:continue] == false && result[:run_id] == run_id &&
-                     PUBLIC_BRANCHES.include?(result[:branch]) && result[:turn_task_ids].is_a?(Array)
-                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'no public branch for that run and task'
+                     BRANCHES.include?(result[:branch]) && result[:turn_task_ids].is_a?(Array)
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'no completed branch for that run and task'
               end
 
               [task[:master_id], result]

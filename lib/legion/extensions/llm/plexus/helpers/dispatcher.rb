@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'mcp'
 require 'securerandom'
 require 'timeout'
 require 'legion/context'
@@ -42,7 +43,7 @@ module Legion
                 response = execute(inference: inference, session: session, participant: participant)
                 Legion::Extensions::Llm::Plexus::Helpers::Dispatcher::Projection.project(
                   inference: inference, response: response,
-                  observation_tools: settings[:observation_tools], review: review && settings[:task_chains] == true,
+                  observation_tools: settings[:observation_tools], review: task_review?(review: review),
                   observation_chars: session.metadata[:observation_chars]
                 )
               rescue Legion::LLM::LLMError, Timeout::Error, IOError, SystemCallError => e
@@ -87,7 +88,63 @@ module Legion
                 inference
               end
 
+              # Tools return their answer to the requesting chat. Only an entry
+              # delivered through Tasker has a relationship to drive a continuation.
+              def entry_config(config:, server_context: nil, **)
+                return config unless config[:task_chains] == true
+
+                native = ::Thread.current[:legion_current_tool_name].to_s.start_with?('legion-llm_plexus-')
+                return config unless native || server_context.is_a?(::MCP::ServerContext)
+
+                config.merge(task_chains: false)
+              end
+
+              # An ordinary chat has no preassigned reviewers. Let the same router
+              # that runs each turn choose and pin the seats before the first call.
+              def review_pair(question:, fleet:, **)
+                request = Legion::LLM::Inference::Request.build(
+                  messages: [{ role: :user, content: question }], metadata: { incognito: false }
+                )
+                tiers = fleet ? [:fleet] : Legion::LLM::Router.tier_priority.reject { |tier| tier == :fleet }
+                routers = tiers.filter_map do |tier|
+                  next unless Legion::LLM::Router.tier_available?(tier)
+
+                  candidate = on_tier(inference: request, tier: tier)
+                  router = Legion::LLM::Router.new(request: candidate, operation: :chat, body_model: nil)
+                  router if router.lane_available?
+                end
+                first = routers.first&.next_lane
+                unless first.is_a?(Legion::Extensions::Llm::Routing::Selection)
+                  raise Legion::Extensions::Llm::Plexus::DispatchError, 'no eligible reviewer route'
+                end
+
+                exclusion = Legion::Extensions::Llm::Routing::Exclusion.new(
+                  target_kind: :attempt_target, target: first.attempt_target_key, reason: 'first_reviewer', evidence: {}, lifetime: :request
+                )
+                routers.each { |router| router.add_exclusion(exclusion: exclusion) }
+                alternative = routers.find(&:lane_available?)
+                second = alternative ? alternative.next_lane : first
+                unless second.is_a?(Legion::Extensions::Llm::Routing::Selection)
+                  raise Legion::Extensions::Llm::Plexus::DispatchError, 'reviewer route changed during selection'
+                end
+
+                [first, second].each_with_index.map do |lane, index|
+                  { id: "reviewer-#{index + 1}", provider: lane.provider_family, model: lane.model, instance: lane.instance_id }
+                end
+              end
+
               private
+
+              def task_review?(review:)
+                scope = Legion::Context.current_session&.metadata&.[](:plexus_review)
+                scope == :tasker || (scope.nil? && review && settings[:task_chains] == true)
+              end
+
+              def on_tier(inference:, tier:)
+                routing = inference.routing.merge(tier: tier)
+                constraints = Legion::LLM::Inference::Request.trusted_from_routing(routing, inference.routing_settings_snapshot)
+                inference.with(routing: routing, trusted_constraints: constraints)
+              end
 
               def execute(inference:, session:, participant:, **)
                 thread = ::Thread.current
@@ -108,9 +165,7 @@ module Legion
                 Legion::LLM::Router.tier_priority.each do |tier|
                   next if tier == :fleet || !Legion::LLM::Router.tier_available?(tier)
 
-                  routing = inference.routing.merge(tier: tier)
-                  constraints = Legion::LLM::Inference::Request.trusted_from_routing(routing, inference.routing_settings_snapshot)
-                  candidate = inference.with(routing: routing, trusted_constraints: constraints)
+                  candidate = on_tier(inference: inference, tier: tier)
                   router = Legion::LLM::Router.new(request: candidate, operation: :chat, body_model: nil)
                   return candidate if router.lane_available?
                 end

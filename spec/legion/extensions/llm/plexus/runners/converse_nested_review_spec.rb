@@ -10,8 +10,8 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
   let(:reviewers) { [pair(prefix: 'middle'), pair(prefix: 'leaf')] }
   let(:question) { 'Given the timer reading, should we stop watering?' }
   let(:narrower) { 'Did the timeout expire after ten minutes?' }
-  let(:task) { 'Outer private premise' }
-  let(:private_name) { 'internal_adversarial_consensus' }
+  let(:task) { 'Outer premise' }
+  let(:review_tool) { Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME }
 
   around do |example|
     inventory.with_inventory do
@@ -29,7 +29,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
   def response(model:, text: '', ask: nil)
     if ask
       call = Legion::Extensions::Llm::Canonical::ToolCall.build(
-        id: "call-#{model}", name: private_name, arguments: { question: ask }
+        id: "call-#{model}", name: review_tool, arguments: { question: ask }
       )
     end
     Legion::Extensions::Llm::Canonical::Response.build(
@@ -38,20 +38,21 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     )
   end
 
-  def next_response(model:, messages:, depth:, index:)
-    if index.zero? && depth < 2 && messages.last.role != :tool && !messages.last.content.include?('Private review evidence')
+  def next_response(model:, messages:, depth:, index:, close:)
+    if index.zero? && depth < 2 && messages.last.role != :tool && !messages.last.content.include?('Shared review result')
       return response(model: model, ask: depth.zero? ? question : narrower)
     end
 
     text = depth.zero? ? 'Stop now.' : "Decision: yes\nEvidence: #{model} check."
+    text += "\n[[DONE]]" if close
     response(model: model, text: text)
   end
 
-  def publish_tree
+  def publish_tree(close: false)
     [seats, *reviewers].each_with_index do |level, depth|
       level.each_with_index do |seat, index|
-        inventory.publish(**seat, tools: depth < 2) do |model:, messages:, **|
-          next_response(model: model, messages: messages, depth: depth, index: index)
+        inventory.publish(**seat, tools: close || depth < 2) do |model:, messages:, **|
+          next_response(model: model, messages: messages, depth: depth, index: index, close: close)
         end
       end
     end
@@ -63,18 +64,14 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     PlexusTaskPipeline.open { |pipeline| pipeline.run(runner: :converse, function: :converse, args: args) }
   end
 
-  it 'passes only caller-approved evidence down the Tasker tree' do
+  it 'carries the same evidence in the parent and Tasker review tree' do
     context = 'The calibrated clock read 11 minutes.'
     report = run_tree(review_context: context)
     expect(report.fetch(:branches).first[:success]).to be(true)
     inventory.calls.each do |call|
       baseline = call[:messages].first.content
-      if call[:model].start_with?('outer')
-        expect(baseline).not_to include(context)
-      else
-        expect(baseline).to include(context)
-        expect(baseline).not_to include(task)
-      end
+      expect(baseline).to include(context)
+      expect(baseline).not_to include(task) unless call[:model].start_with?('outer')
     end
   end
 
@@ -91,9 +88,12 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     end
     expect(result[:success]).to be(true)
     expect(audits.size).to eq(6)
+    expect(inventory.calls.last[:messages].last.content).to include('middle-a check', 'leaf-a check', question, narrower)
+    expect(result[:reviews].first).to include(question: question, transcript: an_instance_of(Array), positions: an_instance_of(Array))
+    expect(result[:reviews].first[:reviews].first).to include(question: narrower, turns: 2)
     calls = audits.flat_map { |event| event.fetch(:tools_used) }
     expect(calls.size).to eq(2)
-    expect(calls).to all(include(name: private_name, duration_ms: a_kind_of(Integer)))
+    expect(calls).to all(include(name: review_tool, duration_ms: a_kind_of(Integer)))
     outer = result[:reviews].first
     child = outer[:reviews].first
     ids = outer.fetch(:request_ids) + child.fetch(:request_ids)
@@ -102,16 +102,29 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     inventory.calls.each do |entry|
       texts = entry[:messages].map(&:content).join
       expect(texts).not_to match(/req_[a-f0-9]{24}/)
-      if entry[:model].start_with?('outer')
-        expect(texts).not_to include(context)
-      else
-        expect(texts).to include(context)
-        expect(texts).not_to include(task)
-      end
+      expect(texts).to include(context)
+      expect(texts).not_to include(task) unless entry[:model].start_with?('outer')
     end
   end
 
-  it 'links an incomplete review only in the operator receipt, keeping the failed text out of the dialogue' do
+  [2, 'until_done'].each do |turns|
+    it "uses the outer review policy for max_turns=#{turns} even when each review ends by vote" do
+      publish_tree(close: true)
+      settings = { task_chains: false, deathmatch_turns: 'until_done' }
+      result = Legion::Settings.with_overlay(extensions: { llm: { plexus: settings } }) do
+        described_class.compare(seed: task, participants: seats, max_turns: turns, scramble_after: 1, reviewers: reviewers)
+      end
+      expect(result[:success]).to be(true)
+      opening = result[:control][:reviews].first
+      expect(result[:scrambled][:reviews].first).to eq(opening)
+      expect(opening[:reviews]).to contain_exactly(include(depth: 2, completion: :all_done))
+      leaves = inventory.calls.select { |call| call[:model].start_with?('leaf-') }
+      expect(leaves).not_to be_empty
+      expect(leaves.map { |call| call[:tools].key?(review_tool.to_sym) }.uniq).to eq([turns == 'until_done'])
+    end
+  end
+
+  it 'shares an incomplete review status without publishing unaccepted text' do
     seats.each_with_index do |seat, index|
       inventory.publish(**seat, tools: true) do |model:, messages:, **|
         if index.zero? && messages.last.role != :tool
@@ -137,7 +150,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     expect(Legion::JSON.dump(result[:transcript])).not_to include('partial draft')
   end
 
-  it 'charges both levels once, keeps the private questions local and terminates at the granted depth' do
+  it 'shares both levels with the peer and charges each review once' do
     report = run_tree
     completed = report[:tasks].select { |row| row[:status] == 'task.completed' }
     result = report.fetch(:branches).first
@@ -156,14 +169,15 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     expect(inventory.calls[2][:messages].last.content).to include(question)
     expect(inventory.calls[2][:messages].last.content).not_to include(task)
     expect(inventory.calls[4][:messages].last.content).to include(narrower)
-    expect(inventory.calls[4][:messages].last.content).not_to match(/Outer private premise|timer reading/)
-    expect(inventory.calls[4][:tools]).not_to have_key(private_name.to_sym)
+    expect(inventory.calls[4][:messages].last.content).not_to match(/Outer premise|timer reading/)
+    expect(inventory.calls[4][:tools]).not_to have_key(review_tool.to_sym)
     expect(inventory.calls[6][:messages].last.content).to include('leaf-a check')
-    expect(inventory.calls[7][:messages].last.content).not_to include('leaf-a check')
+    expect(inventory.calls[7][:messages].last.content).to include('leaf-a check')
     expect(inventory.calls[8][:messages].last.content).to include('middle-a check')
-    expect(inventory.calls[8][:messages].last.content).not_to include('leaf-a check')
-    expect(inventory.calls.last[:messages].last.content).to eq('Stop now.')
-    expect(Legion::JSON.dump(result)).not_to match(/leaf-|middle-|timer reading|ten minutes/)
+    expect(inventory.calls[8][:messages].last.content).to include('leaf-a check')
+    expect(inventory.calls.last[:messages].last.content).to include('Stop now.', 'middle-a check', 'leaf-a check', question, narrower)
+    expect(result[:reviews].first[:reviews]).to contain_exactly(include(question: narrower, outcome: 'agreement'))
+    expect(result[:reviews].first[:transcript].length).to eq(2)
   end
 
   context 'when a reviewer repeats its ancestor question' do
@@ -178,7 +192,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
   end
 
   it 'refuses a tree deeper than the host limits before any dispatch' do
-    %i[private_review_depth private_review_limit].each do |limit|
+    %i[review_depth review_limit].each do |limit|
       Legion::Settings.with_overlay(extensions: { llm: { plexus: { limit => 1 } } }) do
         expect do
           described_class.converse(seed: task, participants: seats, reviewers: reviewers)

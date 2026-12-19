@@ -19,7 +19,7 @@ module PlexusReviewScenario
 
   def scripted_reply(model:, messages:, tools:, fleet:, **)
     question = QUESTIONS[model]
-    if question && messages.last.role != :tool && !messages.last.content.include?('Private review evidence')
+    if question && messages.last.role != :tool && !messages.last.content.include?('Shared review result')
       raise 'Missing native review tool.' unless tools.key?(TOOL.to_sym)
 
       arguments = { question: question }

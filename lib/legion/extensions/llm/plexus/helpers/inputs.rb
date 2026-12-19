@@ -9,7 +9,7 @@ module Legion
       module Plexus
         module Helpers
           # The runner descriptions and the tools sent to providers share these
-          # JSON Schema properties. A private review can choose only question and fleet.
+          # JSON Schema properties.
           module Inputs
             FLEET = {
               type: 'boolean', default: false,
@@ -24,7 +24,7 @@ module Legion
             }.freeze
             REVIEW_CONTEXT = {
               type: 'string', minLength: 1,
-              description: 'Evidence and source locations the caller permits every private reviewer to see, including nested pairs.'
+              description: 'Evidence and source locations shared with the participants and every reviewer, including nested pairs.'
             }.freeze
             SEAT = {
               type: 'object', required: %w[id provider model], additionalProperties: false,
@@ -64,6 +64,12 @@ module Legion
               attribution: { type: 'string', enum: %w[merged labeled], description: 'Show peer messages together or with numbered labels.' },
               substitutions: { type: 'array', items: SUBSTITUTION, description: 'Optional per-turn model changes.' }
             ).freeze
+            HISTORY = {
+              run_id:      { type: 'string', minLength: 1, description: 'Run ID returned by the entry task.' },
+              terminal_id: { type: 'integer', minimum: 1, description: 'Task ID that finished the branch.' },
+              offset:      { type: 'integer', minimum: 0, default: 0, description: 'Skip this many recorded replies.' },
+              limit:       { type: 'integer', minimum: 1, description: 'Maximum number of replies to read.' }
+            }.freeze
             DEATHMATCH = {
               question: QUESTION, participants: PAIR, reviewers: REVIEWERS, review_context: REVIEW_CONTEXT, fleet: FLEET,
               max_turns: { oneOf:       [{ type: 'integer', minimum: 2 }, UNTIL_DONE],

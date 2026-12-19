@@ -87,7 +87,7 @@ module Legion
               end
 
               # Use only public text. Identity, usage, provider-specific fields
-              # and private execution details have no place in the prompt.
+              # and transport details stay in the dispatch receipts.
               def public_text(turn:, role:, positions:, attribution:)
                 index = positions.fetch(turn.fetch(:producer)) do
                   raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'unknown transcript producer'

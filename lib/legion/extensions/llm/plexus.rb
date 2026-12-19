@@ -37,9 +37,16 @@ module Legion
           settings[:task_chains] == true
         end
 
-        # The private review tool is offered only to a participant with a reviewer pair.
         def self.mcp_tools?
+          true
+        end
+
+        def self.mcp_tools_deferred?
           false
+        end
+
+        def self.trigger_words
+          %w[plexus a2a chicken scramble converse deathmatch consensus]
         end
 
         def self.default_settings
@@ -54,8 +61,8 @@ module Legion
             deathmatch_turns:          'until_done',
             deathmatch_turn_limit:     nil,
             deathmatch_evidence_chars: nil,
-            private_review_limit:      nil,
-            private_review_depth:      nil,
+            review_limit:              nil,
+            review_depth:              nil,
             observation_tools:         [],
             observation_chars:         nil,
             modes:                     {
@@ -72,5 +79,9 @@ module Legion
         end
       end
     end
+
+    # LegionIO enumerates constants directly under Extensions for tool discovery.
+    # Both names refer to the same LEX, runners and lex-llm-plexus lifecycle handle.
+    LlmPlexus = Legion::Extensions::Llm::Plexus
   end
 end

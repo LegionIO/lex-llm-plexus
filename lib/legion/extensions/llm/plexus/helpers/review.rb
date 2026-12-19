@@ -8,9 +8,10 @@ module Legion
     module Llm
       module Plexus
         module Helpers
-          # Extract only the last declared position for each participant.
+          # Preserve the discussion and score the last declared position of each participant.
           module Review
-            TOOL_NAME = 'internal_adversarial_consensus'
+            TOOL_NAME = 'legion-llm_plexus-deathmatch-request'
+            REVIEW_TOOLS = [TOOL_NAME, 'legion-llm_plexus-deathmatch-deathmatch'].freeze
             POSITION = /(?:\A|\n)Decision: (yes|no|unresolved)\r?\nEvidence: ([^\r\n]+)(?:\r?\n)?\z/
             UNRESOLVED = { decision: :unresolved, evidence: nil }.freeze
 
@@ -28,7 +29,7 @@ module Legion
               )
               return result if config[:task_chains] == true
 
-              report(result: result, limit: limit).merge(fleet: fleet, run_id: result[:run_id])
+              report(result: result, limit: limit).merge(question: checked, fleet: fleet, run_id: result[:run_id])
             end
 
             def self.validate!(participants:, turns:, limit:, config:, **)
@@ -80,8 +81,17 @@ module Legion
                 outcome = labels.first == labels.last ? :agreement : :disagreement
               end
               references = result.fetch(:dispatches).map { |entry| entry.fetch(:request_id) }.freeze
-              result.slice(:success, :status, :session_id, :turns, :usage, :reviews, :completion).merge(
+              result.slice(:success, :status, :session_id, :turns, :usage, :reviews, :completion, :participants, :transcript, :dispatches).merge(
                 outcome: outcome, positions: positions, request_ids: references, error: result[:error]&.slice(:code, :turn, :request_id, :stop_reason)
+              ).compact
+            end
+
+            # Both sides see the same evidence. The runner result additionally
+            # includes the dispatch records and ledger IDs for each reply.
+            def self.evidence(report:, **)
+              turns = report.fetch(:transcript).map { |turn| turn.slice(:producer, :content, :observations) }
+              report.slice(:success, :question, :outcome, :positions).merge(
+                transcript: turns, error: report[:error]&.except(:request_id)
               ).compact
             end
 

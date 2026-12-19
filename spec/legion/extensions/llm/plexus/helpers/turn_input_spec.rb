@@ -7,7 +7,7 @@ require 'support/task_pipeline'
 RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::TurnInput do
   let(:config) do
     Legion::Extensions::Llm::Plexus.default_settings.merge(
-      task_chains: true, deathmatch_evidence_chars: 48, private_review_limit: 3, observation_chars: 64
+      task_chains: true, deathmatch_evidence_chars: 48, review_limit: 3, observation_chars: 64
     )
   end
   let(:seats) do

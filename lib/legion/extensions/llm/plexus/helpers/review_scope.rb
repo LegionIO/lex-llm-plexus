@@ -3,6 +3,9 @@
 require 'digest'
 require 'legion/extensions/helpers/lex'
 require 'legion/extensions/llm/plexus/helpers/completion'
+require 'legion/extensions/llm/plexus/helpers/dispatcher'
+require 'legion/extensions/llm/plexus/helpers/snapshot'
+require 'legion/extensions/llm/plexus/session'
 require 'legion/extensions/llm/plexus/helpers/review'
 
 module Legion
@@ -10,16 +13,40 @@ module Legion
     module Llm
       module Plexus
         module Helpers
-          # Only the current Legion session can supply the reviewer grant. The
-          # model supplies a question and route, never a reviewer identity.
+          # Each branch has its own reviewer order, receipts and cycle checks.
           class ReviewScope
             include Legion::Extensions::Helpers::Lex
 
             attr_reader :receipts
             attr_writer :turn
 
+            def self.plan(reviewers:, config:, question: nil, review_context: nil, **)
+              levels = reviewers.is_a?(Array) && reviewers.first.is_a?(Array) ? reviewers : [reviewers]
+              levels = [] if reviewers.nil?
+              bounds = [config[:review_limit], config[:review_depth]].compact
+              if (levels.empty? && !reviewers.nil?) || bounds.any? { |bound| !bound.is_a?(Integer) || levels.length > bound }
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid review depth or budget'
+              end
+
+              pairs = levels.map do |pair|
+                seats = Legion::Extensions::Llm::Plexus::Session.seats(values: pair)
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'a review needs two seats' unless seats.size == 2
+
+                seats.map { |seat| seat.to_h.except(:system_baseline) }
+              end
+              origin = Digest::SHA256.hexdigest(question.strip) if question
+              evidence = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: review_context, field: :review_context) unless review_context.nil?
+              {
+                pairs: pairs, automatic: reviewers.nil?, available: config[:review_limit],
+                trail: [], receipts: [], origin: origin, review_context: evidence
+              }.compact
+            end
+
             def initialize(grant:, open_ended: false, **)
               @grant = grant
+              # A review can close by vote even when its caller
+              # supplied a fixed sequence of reviewer pairs.
+              @rotate_pairs = grant.fetch(:rotate_pairs, open_ended)
               @open_ended = open_ended
               @receipts = grant.fetch(:receipts)
             end
@@ -29,42 +56,65 @@ module Legion
             end
 
             def available?
-              @grant[:pairs].any? && (@grant[:available].nil? || @grant[:available].positive?)
+              return false if @grant[:available] && @grant[:available] <= 0
+              return false if settings[:review_depth] && @grant[:trail].length >= settings[:review_depth]
+
+              @grant[:automatic] || @grant[:pairs].any?
             end
 
-            def review!(question:, fleet:, **)
+            def requested_pair?
+              !@grant[:automatic] && available?
+            end
+
+            def review!(question:, fleet:, participants: nil, max_turns: nil, reviewers: nil, review_context: nil, **)
               digest = Digest::SHA256.hexdigest(question.strip)
               if !available? || @grant[:origin] == digest || @grant[:trail].include?(digest)
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review unavailable or repeated question'
               end
 
-              @grant[:available] -= 1 if @grant[:available]
-              child = @grant.merge(
-                pairs: next_pairs, trail: [*@grant[:trail], digest], receipts: []
-              )
+              seats = pair(question: question, fleet: fleet, participants: participants)
+              child = child_plan(digest: digest, reviewers: reviewers, review_context: review_context)
+              max_turns = Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE if @open_ended && participants.nil?
               report = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
-                question: question, participants: @grant[:pairs].first,
-                max_turns: (@open_ended ? Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE : nil), config: settings,
-                fleet: fleet, grant: child, review_context: @grant[:review_context]
+                question: question, participants: seats, max_turns: max_turns, config: settings.merge(task_chains: false),
+                fleet: fleet, grant: child, review_context: child[:review_context]
               )
               @grant[:available] = child[:available]
-              receipt = report.slice(:session_id, :turns, :status, :outcome, :usage, :fleet, :reviews, :completion, :request_ids, :error)
-              @receipts << receipt.merge(depth: child[:trail].size, turn: @turn, question_sha256: digest).freeze
+              @receipts << report.merge(depth: child[:trail].size, turn: @turn, question_sha256: digest).freeze
               log.info do
                 "[llm][plexus] action=review session=#{report[:session_id]} depth=#{child[:trail].size} " \
                   "turn=#{@turn} replies=#{report[:turns]} status=#{report[:status]} outcome=#{report[:outcome]}"
               end
-              # Ledger references stay with the operator. A model receives only the decision.
-              report.slice(:success, :outcome, :positions).merge(error: report[:error]&.except(:request_id)).compact
+              Legion::Extensions::Llm::Plexus::Helpers::Review.evidence(report: report)
+            end
+
+            def pair(question:, fleet:, participants: nil, **)
+              participants || @grant[:pairs].first ||
+                Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.review_pair(question: question, fleet: fleet)
+            end
+
+            def child_plan(digest:, reviewers:, review_context:, **)
+              child = @grant.except(:tool, :request_task_id).merge(
+                pairs: next_pairs, rotate_pairs: @rotate_pairs, trail: [*@grant[:trail], digest],
+                available: @grant[:available]&.pred, receipts: []
+              )
+              unless reviewers.nil?
+                plan = self.class.plan(reviewers: reviewers, config: settings)
+                child.merge!(plan.slice(:pairs, :automatic))
+              end
+              unless review_context.nil?
+                evidence = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: review_context, field: :review_context)
+                child[:review_context] = [child[:review_context], evidence].compact.join("\n\n")
+              end
+              child
             end
 
             private
 
-            # A fresh reviewer session may reuse only the routes the caller granted.
             def next_pairs
-              return @grant[:pairs].drop(1) unless @open_ended
+              return @grant[:pairs].drop(1) unless @rotate_pairs
 
-              depth = settings[:private_review_depth]
+              depth = settings[:review_depth]
               return [] if depth && @grant[:trail].length + 1 >= depth
 
               @grant[:pairs].rotate

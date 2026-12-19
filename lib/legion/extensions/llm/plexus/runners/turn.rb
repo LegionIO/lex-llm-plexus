@@ -3,6 +3,7 @@
 require 'legion/context'
 require 'legion/extensions/helpers/lex'
 require 'legion/extensions/definitions'
+require 'legion/extensions/llm/plexus/helpers/inputs'
 require 'legion/extensions/llm/plexus/helpers/turn_input'
 require 'legion/extensions/llm/plexus/helpers/exchange'
 require 'legion/extensions/llm/plexus/helpers/review'
@@ -19,7 +20,12 @@ module Legion
             include Legion::Extensions::Helpers::Lex
             extend Legion::Extensions::Definitions
 
-            definition :advance, mcp_exposed: false, desc: 'Process one turn from a recorded Tasker child.'
+            definition :advance, mcp_exposed: true,
+                                 desc:        'Advance one recorded Tasker child. Requires its original task context. Start a new discussion with converse.',
+                                 inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
+                                   properties: { plexus: { type: 'object', description: 'The recorded Plexus state for this Tasker child.' } },
+                                   required:   %w[plexus]
+                                 )
 
             def advance(plexus:, **)
               return { success: false, continue: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
@@ -30,11 +36,19 @@ module Legion
               session, plan, transcript, receipts = Legion::Extensions::Llm::Plexus::Helpers::TurnInput.restore(
                 state: plexus, context: context, config: settings
               )
-              turn = Legion::Extensions::Llm::Plexus::Helpers::Exchange.play!(
-                session: session, plan: plan, transcript: transcript, receipts: receipts,
-                fleet: plexus.fetch(:fleet), advice: plexus[:advice], task_id: context[:task_id],
-                review: Legion::Extensions::Llm::Plexus::Helpers::Delegation.offered?(state: plexus)
+              offered = Legion::Extensions::Llm::Plexus::Helpers::Delegation.offered?(state: plexus)
+              current = Legion::Context.current_session
+              session_context = Legion::Context::SessionContext.new(
+                session_id: session.id, user_id: current&.user_id,
+                metadata: current&.metadata.to_h.merge(plexus_review: offered ? :tasker : :exhausted)
               )
+              turn = Legion::Context.with_session(session_context) do
+                Legion::Extensions::Llm::Plexus::Helpers::Exchange.play!(
+                  session: session, plan: plan, transcript: transcript, receipts: receipts,
+                  fleet: plexus.fetch(:fleet), advice: plexus[:advice], review_tool: plexus[:review_tool], task_id: context[:task_id],
+                  review: offered && !plexus.dig(:review, :automatic)
+                )
+              end
               if turn[:question]
                 Legion::Extensions::Llm::Plexus::Helpers::Delegation.request(
                   state: plexus, turn: turn, task_id: context[:task_id]
@@ -64,14 +78,15 @@ module Legion
                   session: session, transcript: transcript, status: status, receipts: receipts, plan: plan, exception: exception
                 )
                 result = Legion::Extensions::Llm::Plexus::Helpers::Delegation.account(state: state, result: result)
-                if state[:branch] == 'review'
-                  result = Legion::Extensions::Llm::Plexus::Helpers::Review.report(
-                    result: result, limit: state.fetch(:evidence_chars)
-                  )
-                else
-                  result = result.except(:transcript, :dispatches).merge(turn_task_ids: receipts.map { |receipt| receipt[:task_id] })
-                  result = result.merge(turn: transcript.turns.last, dispatch: receipts.last) if result[:success]
-                end
+                result = if state[:branch] == 'review'
+                           Legion::Extensions::Llm::Plexus::Helpers::Review.report(
+                             result: result, limit: state.fetch(:evidence_chars)
+                           ).merge(question: state[:review_question])
+                         else
+                           result.except(:transcript, :dispatches)
+                         end
+                result[:turn_task_ids] = receipts.map { |entry| entry[:task_id] }
+                result = result.merge(turn: transcript.turns.last, dispatch: receipts.last) if result[:success]
                 result[:fleet] = state.fetch(:fleet)
                 if result[:success] && state.dig(:review, :request_task_id)
                   Legion::Extensions::Llm::Plexus::Helpers::Delegation.resume(

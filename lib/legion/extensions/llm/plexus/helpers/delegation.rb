@@ -4,9 +4,8 @@ require 'digest'
 require 'legion/extensions/helpers/lex'
 require 'legion/transport/task/protocol'
 require 'legion/extensions/llm/plexus/helpers/review'
+require 'legion/extensions/llm/plexus/helpers/review_scope'
 require 'legion/extensions/llm/plexus/helpers/history'
-require 'legion/extensions/llm/plexus/helpers/snapshot'
-require 'legion/extensions/llm/plexus/session'
 
 module Legion
   module Extensions
@@ -20,24 +19,6 @@ module Legion
             include Legion::Extensions::Helpers::Lex
             include Legion::Transport::Task::Protocol::Helper
 
-            def plan(reviewers:, config:, question: nil, review_context: nil, **)
-              levels = reviewers.is_a?(Array) && reviewers.first.is_a?(Array) ? reviewers : [reviewers]
-              bounds = [config[:private_review_limit], config[:private_review_depth]].compact
-              if levels.empty? || bounds.any? { |bound| !bound.is_a?(Integer) || levels.length > bound }
-                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid review depth or budget'
-              end
-
-              pairs = levels.map do |pair|
-                seats = Legion::Extensions::Llm::Plexus::Session.seats(values: pair)
-                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'a review needs two seats' unless seats.size == 2
-
-                seats.map { |seat| seat.to_h.except(:system_baseline) }
-              end
-              origin = Digest::SHA256.hexdigest(question.strip) if question
-              evidence = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: review_context, field: :review_context) unless review_context.nil?
-              { pairs: pairs, available: config[:private_review_limit], trail: [], receipts: [], origin: origin, review_context: evidence }.compact
-            end
-
             def validate!(state:, config:, **)
               return unless state.key?(:review)
 
@@ -48,9 +29,9 @@ module Legion
               end
 
               depth = review[:trail].size
-              maximum = config[:private_review_depth]
+              maximum = config[:review_depth]
               unless (maximum.nil? || depth + review[:pairs].size <= maximum) &&
-                     within_budget?(review: review, limit: config[:private_review_limit], depth: depth)
+                     within_budget?(review: review, limit: config[:review_limit], depth: depth)
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review budget exceeded'
               end
               return if depth.zero? && !review.key?(:request_task_id)
@@ -60,8 +41,9 @@ module Legion
             end
 
             def offered?(state:, **)
-              review = state[:review]
-              review && !state.key?(:advice) && (review[:available].nil? || review[:available].positive?) && review[:pairs].any?
+              return false unless state[:review] && !state.key?(:advice)
+
+              Legion::Extensions::Llm::Plexus::Helpers::ReviewScope.new(grant: state[:review]).available?
             end
 
             def request(state:, turn:, task_id:, **)
@@ -69,18 +51,18 @@ module Legion
               question = turn.fetch(:question)
               digest = Digest::SHA256.hexdigest(question.strip)
               if !task_id || !offered?(state: state) || review[:origin] == digest || review[:trail].include?(digest)
-                raise Legion::Extensions::Llm::Plexus::DispatchError, 'invalid private review handoff'
+                raise Legion::Extensions::Llm::Plexus::DispatchError, 'invalid review handoff'
               end
 
+              scope = Legion::Extensions::Llm::Plexus::Helpers::ReviewScope.new(grant: review)
+              pair = scope.pair(question: question, fleet: turn.fetch(:fleet), participants: turn[:participants])
+              grant = scope.child_plan(digest: digest, reviewers: turn[:reviewers], review_context: turn[:review_context])
+              grant[:request_task_id] = task_id
+              grant[:tool] = turn.fetch(:review_tool, Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME)
               job = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
-                question: question, participants: review[:pairs].first, max_turns: nil, config: settings,
-                review_context: review[:review_context], fleet: turn.fetch(:fleet)
+                question: question, participants: pair, max_turns: turn[:max_turns], config: settings,
+                review_context: grant[:review_context], fleet: turn.fetch(:fleet), grant: grant
               )
-              child = job.fetch(:next_turn).fetch(:plexus)
-              child[:review] = {
-                pairs: review[:pairs].drop(1), available: review[:available]&.pred, trail: [*review[:trail], digest],
-                receipts: [], request_task_id: task_id, origin: review[:origin], review_context: review[:review_context]
-              }.compact
               job.merge(request_usage: turn.fetch(:usage))
             end
 
@@ -88,13 +70,14 @@ module Legion
               review = state.fetch(:review)
               request_id = review.fetch(:request_task_id)
               parent, request_usage = requesting_turn(review: review, master_id: master_id, child: result)
-              receipt = result.slice(:session_id, :turns, :status, :outcome, :usage, :fleet, :request_ids).merge(
+              receipt = result.except(:turn, :dispatch).merge(
                 depth: review[:trail].length, request_task_id: request_id
               )
               inherited = parent.fetch(:review)
               inherited[:available] = review[:available]
               inherited[:receipts] << receipt
-              parent[:advice] = result.slice(:outcome, :positions)
+              parent[:advice] = Legion::Extensions::Llm::Plexus::Helpers::Review.evidence(report: result)
+              parent[:review_tool] = review[:tool]
               parent[:request_usage] = Legion::Extensions::Llm::Plexus::Result.total_usage(
                 entries: [{ usage: parent.fetch(:request_usage, {}) }, { usage: request_usage }]
               )
@@ -106,6 +89,8 @@ module Legion
               return result unless state[:review]
 
               receipts = state.fetch(:review).fetch(:receipts)
+              return result if receipts.empty? && !state.key?(:request_usage)
+
               entries = [result, *receipts, { usage: state.fetch(:request_usage, {}) }]
               result.merge(reviews: receipts, usage: Legion::Extensions::Llm::Plexus::Result.total_usage(entries: entries))
             end

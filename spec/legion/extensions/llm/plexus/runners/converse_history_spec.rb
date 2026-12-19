@@ -60,7 +60,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse, '.history' do
     end
   end
 
-  it 'rejects a different run, an unfinished task, a review and a missing record' do
+  it 'pages reviews and rejects a different run, an unfinished task and a missing record' do
     seats.each { |seat| inventory.publish(**seat) }
     PlexusTaskPipeline.open do |pipeline|
       first = pipeline.run(runner: :converse, function: :converse, args: args)
@@ -72,7 +72,9 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse, '.history' do
       first_id = task[:results][:turn_task_ids].first
       expect(described_class.history(run_id: run, terminal_id: terminal(second)[:id])).to eq(unavailable)
       expect(described_class.history(run_id: run, terminal_id: first_id)).to eq(unavailable)
-      expect(described_class.history(run_id: review[:root][:result][:run_id], terminal_id: terminal(review)[:id])).to eq(unavailable)
+      page = described_class.history(run_id: review[:root][:result][:run_id], terminal_id: terminal(review)[:id], offset: 1, limit: 2)
+      expect(page).to include(success: true, branch: include(branch: 'review', question: 'Is the soil wet?'))
+      expect(page[:branch][:transcript].map { |turn| turn[:index] }).to eq([1, 2])
 
       # Simulate an expired predecessor using only the rollback-only SQLite fixture.
       Legion::Data::Model::Task[first_id].update(results: nil)

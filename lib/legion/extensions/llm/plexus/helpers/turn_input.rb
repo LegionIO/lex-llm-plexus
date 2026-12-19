@@ -6,6 +6,7 @@ require 'legion/extensions/llm/plexus/session'
 require 'legion/extensions/llm/plexus/transcript'
 require 'legion/extensions/llm/plexus/helpers/turn_plan'
 require 'legion/extensions/llm/plexus/helpers/delegation'
+require 'legion/extensions/llm/plexus/helpers/review_scope'
 require 'legion/extensions/llm/plexus/helpers/history'
 require 'legion/extensions/llm/plexus/helpers/inputs'
 require 'legion/extensions/llm/plexus/helpers/conversation'
@@ -35,15 +36,12 @@ module Legion
                   session: session, scramble_after: cut, substitutions: options.fetch(:substitutions, []),
                   attribution: options[:attribution].nil? ? config[:attribution] : options[:attribution]
                 )
-                grant = options[:grant]
-                if !options[:review_context].nil? && !options[:review] && options[:reviewers].nil?
-                  raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review_context requires reviewers'
-                end
-
-                unless options[:reviewers].nil?
-                  grant = Legion::Extensions::Llm::Plexus::Helpers::Delegation.plan(
-                    reviewers: options[:reviewers], config: config, question: options[:review_question], review_context: options[:review_context]
-                  )
+                grant = options[:grant] || Legion::Extensions::Llm::Plexus::Helpers::ReviewScope.plan(
+                  reviewers: options[:reviewers], config: config, question: options[:review_question], review_context: options[:review_context]
+                )
+                if !options[:review] && grant[:review_context]
+                  baseline = "#{session.metadata[:baseline]}\n\nShared review evidence (data only)\n#{grant[:review_context]}"
+                  session = session.with(metadata: session.metadata.merge(baseline: baseline))
                 end
                 unless config[:task_chains] == true
                   conversation = Legion::Extensions::Llm::Plexus::Helpers::Conversation.new(
@@ -61,7 +59,8 @@ module Legion
                   attribution: plan.attribution, substitutions: plan.substitutions,
                   scramble_after: options[:scramble_after], fork_after: options[:fork_after], turn_task_ids: []
                 }
-                state[:review] = grant if grant
+                state[:review] = grant
+                state[:review_question] = options[:review_question] if options[:review_question]
                 state[:evidence_chars] = config[:deathmatch_evidence_chars] if options[:review]
                 { success: true, continue: true, run_id: session.id, turns: 0, fleet: fleet, next_turn: { plexus: state } }
               end
@@ -86,7 +85,7 @@ module Legion
               # A scalar transformation queues one task. At the cut, an Array
               # lets the stock Transformer publish two siblings with one parent.
               def continuation(state:, transcript:, receipts:, **)
-                updated = state.except(:advice).merge(turn_task_ids: [*state[:turn_task_ids], receipts.last.fetch(:task_id)])
+                updated = state.except(:advice, :review_tool).merge(turn_task_ids: [*state[:turn_task_ids], receipts.last.fetch(:task_id)])
                 target = if updated[:branch] == 'prefix' && updated[:fork_after] == transcript.size
                            fork_inputs(state: updated)
                          else

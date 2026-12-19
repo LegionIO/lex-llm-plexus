@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 # Run in a fresh process. The host owns discovery, actor pools and delivery.
-# The broker is throwaway, the task database is private and all providers are scripted.
+# The broker is throwaway, the task database is temporary and all providers are scripted.
 require 'fileutils'
 $LOAD_PATH.unshift(File.expand_path('../spec', __dir__))
 require 'support/disposable_broker'
@@ -21,7 +21,7 @@ Dir.mktmpdir('plexus-amqp-', scratch) do |directory|
   end
 end
 if enabled
-  puts 'RabbitMQ verified three subscriptions, six comparison tasks, eight review tasks, four signed Fleet requests and two broker submissions.'
+  puts 'The host verified six tools, three subscriptions, six comparison tasks, eight review tasks, four signed Fleet requests and two broker submissions.'
 else
-  puts 'RabbitMQ verified no Plexus subscriptions when explicitly disabled.'
+  puts 'The host verified no Plexus tools or subscriptions when explicitly disabled.'
 end

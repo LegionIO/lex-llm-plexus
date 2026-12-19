@@ -41,7 +41,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
     report.fetch(:tasks).find { |task| task[:results].is_a?(Hash) && task[:results][:continue] == false }
   end
 
-  it 'finishes a real review chain with only final positions and accounting in the public result' do
+  it 'returns the full review alongside final positions and accounting' do
     publish(replies: ['first draft', objection, "prior discussion\n#{support}", "Decision: yes\r\nEvidence: Timed out.\r\n"])
     report = review
     expect(report[:root][:result]).to include(continue: true, turns: 0)
@@ -49,7 +49,9 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
     task = terminal_task(report)
     expect(task).to include(status: 'task.completed', master_id: report[:root][:task_id])
     result = task.fetch(:results)
-    expect(result.keys).to contain_exactly(:success, :status, :outcome, :positions, :session_id, :turns, :usage, :run_id, :branch, :continue, :fleet, :request_ids)
+    expect(result).to include(question: question, participants: %w[first second])
+    expect(result[:transcript].map { |turn| turn[:content] }).to include('first draft', objection, "prior discussion\n#{support}")
+    expect(result[:dispatches].map { |row| row[:request_id] }).to eq(result[:request_ids])
     expect(result[:request_ids].uniq.size).to eq(4)
     expect(result).to include(success: true, status: 'completed', turns: 4, outcome: 'agreement',
                               branch: 'review', run_id: report[:root][:result][:run_id])
@@ -57,7 +59,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
                                        { decision: 'yes', evidence: 'Timer cut power.' }, { decision: 'yes', evidence: 'Timed out.' }
                                      ])
     expect(result[:usage]).to include(input_tokens: 20, output_tokens: 12)
-    expect(Legion::JSON.dump(result)).not_to match(/private|prior discussion|fixture|first draft|Valve stayed open|offline/)
+    expect(Legion::JSON.dump(result)).not_to match(/private reasoning|private-signature/)
   end
 
   it 'retains input order on odd turn counts and preserves disagreement' do
@@ -123,7 +125,9 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
     expect(result).to include(success: false, status: 'error', outcome: 'unresolved', positions: [], turns: 1)
     expect(result[:error]).to eq(code: 'dispatch_failed', turn: 2)
     expect(result[:usage]).to include(input_tokens: 5, output_tokens: 3)
-    expect(Legion::JSON.dump(result)).not_to match(/private|Timer cut power|fixture|offline|transcript|dispatches/)
+    expect(result[:transcript]).to contain_exactly(include(content: support))
+    expect(result[:dispatches].size).to eq(1)
+    expect(Legion::JSON.dump(result)).not_to match(/private reasoning|private-signature/)
     expect(inventory.calls.length).to eq(1)
   end
 
@@ -133,7 +137,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
         Legion::Extensions::Llm::Canonical::Response.build(model: model, text: 'Waiting.', stop_reason: :end_turn)
       else
         call = Legion::Extensions::Llm::Canonical::ToolCall.build(
-          name: 'internal_adversarial_consensus', id: 'ask-again', arguments: { question: "  #{question}  " }
+          name: Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME, id: 'ask-again', arguments: { question: "  #{question}  " }
         )
         Legion::Extensions::Llm::Canonical::Response.build(model: model, tool_calls: [call], stop_reason: :tool_use)
       end

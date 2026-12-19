@@ -1,16 +1,17 @@
 # lex-llm-plexus — Build Plan (Epics → Stories → Tasks)
 
-## Local implementation status — 0.5.0
+## Local implementation status — 0.9.0
 
 The [README](README.md) describes the working LEX, registration requirements and verified
 host revision. The original planning notes below predate the native task implementation.
 Follow the public runner contracts and framework standards when extending this version.
 
-- [x] Synchronous default with inline private review, complete results and no task database.
+- [x] Synchronous default with inline shared review, complete results and no task database.
 - [x] Native Converse, Deathmatch and Turn subscriptions with Tasker, Conditioner and Transformer.
 - [x] Role inversion, labeled panels, model substitutions and shared-prefix comparisons.
 - [x] Task-backed public transcript, paged history and per-turn route evidence.
-- [x] Host-managed tool execution, bounded observation sharing and nested private review.
+- [x] Host-managed tool execution, bounded observation sharing and nested shared review.
+- [x] Native discovery of all six Plexus tools and standalone review from an ordinary chat.
 - [x] Direct and Fleet routing with model-visible guidance and per-review selection.
 - [ ] Evaluate mandatory route inheritance from a Fleet parent to its child reviews.
 - [x] Lite integration, stock API requests and a disposable RabbitMQ discovery test.

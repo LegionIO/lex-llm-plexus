@@ -25,6 +25,34 @@ and assume the caller has access. If your host enforces RBAC, the caller needs p
 to execute the runner and the `legion:plexus` service needs `use` on `llm/pipeline`.
 Plexus supplies no roles with an inference.
 
+### Use Plexus from an ordinary chat
+
+The enabled extension registers six non-deferred tools through LegionIO's runner
+discovery. A chat can start a review without a prior Plexus session or a list of
+reviewers. Chat tools return results synchronously even on a host that enables
+Tasker for runner submissions. The host still controls permissions, tool selection
+and provider limits.
+
+| Tool | What it does |
+| --- | --- |
+| `legion-llm_plexus-converse-converse` | Run an A2A conversation with the supplied seats. |
+| `legion-llm_plexus-converse-compare` | Run a Chicken Scramble. Supply two seats and `scramble_after`. |
+| `legion-llm_plexus-deathmatch-deathmatch` | Ask a specific pair to check a claim. |
+| `legion-llm_plexus-deathmatch-request` | Ask for a review with just a question. The host can choose the pair. |
+| `legion-llm_plexus-converse-history` | Read a page of a persisted Tasker branch, including a deathmatch. |
+| `legion-llm_plexus-turn-advance` | Advance a recorded Tasker child. The task and its original arguments must match. |
+
+After restarting the daemon with this version, call `legion_list_all_tools` with
+`{"extension":"plexus"}` or inspect the registry directly.
+
+```sh
+curl -fsS 'http://127.0.0.1:4567/api/extensions/tools?extension=lex-llm_plexus' |
+  jq '.data.tools[] | {name, deferred}'
+```
+
+The registry uses the framework's underscored extension key. The gem and the
+extension lifecycle handle both use `lex-llm-plexus`.
+
 ### Pick two model seats
 
 Inspect the host's advertised inference offerings. Use the exact family, model and instance
@@ -80,8 +108,8 @@ answer as the last participant's position. Participants can disagree.
 Plexus sets `incognito: false` on every inference, including nested reviews.
 Use the request ID to look up a turn in the host's LLM ledger. Each turn has a
 fresh conversation ID so the host cannot replay another seat's history.
-The host controls message capture, classification and retention. A private
-review is isolated from the other participants. The host may still record it.
+The host controls message capture, classification and retention. A review
+appears in the caller's result and in subsequent turns of its conversation.
 
 ### Use the runners in an initialized Ruby process
 
@@ -111,9 +139,9 @@ review = Legion::Extensions::Llm::Plexus::Runners::Deathmatch.deathmatch(
 
 | Runner | Synchronous result |
 | --- | --- |
-| `Converse.converse` | `answer`, `transcript`, `dispatches`, `usage` and any private review receipts |
+| `Converse.converse` | `answer`, `transcript`, `dispatches`, `usage` and any nested reviews |
 | `Converse.compare` | `control` and `scrambled` results, `shared_turns` and combined `usage` counting the opening once |
-| `Deathmatch.deathmatch` | `outcome` and both final `positions`, with a decision and evidence per seat |
+| `Deathmatch.deathmatch` | `outcome`, `positions`, `transcript`, `dispatches`, `request_ids`, `usage` and nested reviews |
 
 The [Converse and Deathmatch subscriptions](lib/legion/extensions/llm/plexus/actors)
 also accept normal LEX deliveries. One delivery runs the entire conversation in its
@@ -167,10 +195,10 @@ and can initiate their own reviews. The comparison counts the shared work once.
 Open-ended runs can keep using inference until everyone closes or a dispatch fails.
 Use an integer when you need a predictable number of turns. Task chains require an integer.
 
-## Private reviews
+## Shared reviews
 
-Supply `reviewers` as a pair of seats or an ordered list of pairs.
-The model receives the `internal_adversarial_consensus` tool with these arguments.
+Call `legion-llm_plexus-deathmatch-request` from an ordinary chat or any participant's
+turn. Only the question is required.
 
 ```json
 {
@@ -179,35 +207,32 @@ The model receives the `internal_adversarial_consensus` tool with these argument
 }
 ```
 
-Reviewers receive the self-contained question and a fresh private transcript. The tool
-returns agreement, disagreement or unresolved, along with the reviewers' positions and
-evidence. The requesting model receives that result in its **current tool call** and uses
-it to finish its answer. The peer sees only the public reply. The requesting model may
-repeat facts it learned. Review counts and usage are included in the operator results.
-Open-ended discussions rotate through the supplied pairs as questions narrow.
-With one pair, the same two routes start a fresh private session at each level.
-The tool stays available without a fixed review count or depth. A reviewer can
-close with a decision, disagreement or insufficient evidence. A question that
-repeats an ancestor is rejected to prevent cycles. For fixed runs the supplied
-list specifies the available levels in order.
-Each review receipt includes `request_ids` in reply order. Match those IDs to
-`llm_message_inference_requests.request_ref` in the host ledger. An incomplete
-response has its own `error.request_id` and `error.stop_reason` when the route and
-response identity were verified. It contributes no accepted reply. Only the
-operator gets these identifiers.
+Without a supplied pair, Plexus asks the LegionIO router for two eligible targets.
+It prefers separate targets and uses two seats on the same target if only one
+qualifies. Each dispatch pins the selected provider, instance and model. To specify
+the pair directly, use `deathmatch` with `participants`. For a sequence of reviews,
+supply `reviewers` as a pair or ordered list of pairs on the parent call.
 
-To give reviewers the same evidence, pass `review_context` alongside `reviewers`
-on `converse` or `compare`, or on a standalone `deathmatch`. Every reviewer pair
-receives this text with its question, including nested pairs. For example,
-`review_context: "Timer log at 10:11. Watering began at 10:00. The interval is ten minutes."`
-lets a pair check the elapsed time without looking up an unrelated session.
+Each review starts with its own question. Include the facts needed to check it.
+Use `review_context` to share evidence with all participants and nested reviewers.
+For example, `"Watering started at 10:00. The timer reads 10:12."` supplies both
+readings to each pair.
 
-Use only material every reviewer may see. Plexus does not copy the parent's
-conversation into the review. Models can repeat facts from a review in their
-answers. The model-facing review tool accepts only `question` and `fleet`.
+A synchronous review returns its question, accepted replies, positions and outcome
+in the requesting tool call. Subsequent speakers see the review with the turn that
+requested it. Shared opening reviews appear on both sides of a scramble and count
+once toward combined usage. The caller can inspect `reviews`, including nested
+transcripts, routes, usage and request IDs. Use `request_ids` in reply order to
+match `llm_message_inference_requests.request_ref`. An interrupted review reports
+the completed prefix and an unresolved outcome. When available, `error.request_id`
+and `error.stop_reason` identify the failed request.
 
-Host policy controls tool execution. `observation_tools` specifies which successful,
-verified tool results may be shared as observations. It grants no execution permissions.
+Open-ended runs rotate through an explicit list of pairs. Fixed runs consume
+the list in order, even when a child review closes by vote. Repeating a question
+already under review stops that cycle. The host controls tool execution.
+`observation_tools` selects additional verified results to share. Review evidence
+is shared automatically. Plexus omits provider thinking blocks, signatures and
+raw tool arguments from the transcript.
 
 ## Direct and Fleet routing
 
@@ -227,7 +252,7 @@ its route. Use `dispatches[].route.dispatch_path` to check which path served a p
 
 Plexus leaves the output limit to `legion-llm`. Each inference uses the host's
 `llm.max_output_tokens` for routing, and the selected provider's output ceiling
-can lower the limit at dispatch. This applies to direct calls, Fleet and private reviews.
+can lower the limit at dispatch. This applies to direct calls, Fleet and reviews.
 The former Plexus `max_tokens` setting has no effect.
 
 Set these conversation controls under `extensions.llm.plexus`.
@@ -241,8 +266,11 @@ Set these conversation controls under `extensions.llm.plexus`.
 | `attribution` / `default_mode` | `merged` / `find_a_solution` |
 | `observation_tools` | empty |
 | `turn_limit` / `deathmatch_turn_limit` | unset, optional ceilings for explicit counts |
-| `private_review_limit` / `private_review_depth` | unset |
+| `review_limit` / `review_depth` | unset |
 | `observation_chars` / `deathmatch_evidence_chars` | unset |
+
+If you set review ceilings on a 0.8.x host, rename `private_review_limit` to
+`review_limit` and `private_review_depth` to `review_depth` before starting 0.9.0.
 
 Plexus does not impose a question length or truncate evidence by default.
 The host owns tool execution, timeouts, repeated-call handling, context windows
@@ -260,7 +288,7 @@ task metadata and result persistence. The integration bundle uses LegionIO
 In this mode **omit** the two `false` task switches from the synchronous API example.
 The submission returns an initial task ID and run ID. Tasker checks each relationship,
 Conditioner checks `args.continue`, and Transformer projects `args.next_turn` into a Turn
-task or two comparison siblings. Private review requests return an acknowledgment. A
+task or two comparison siblings. A review request in a Turn task returns an acknowledgment. A
 later Turn task resumes the original speaker with the evidence.
 
 Verify the host function IDs after registration.
@@ -280,8 +308,8 @@ create one relationship to `turn.advance` using `POST /api/relationships`. Suppl
 
 Find each terminal task under the root `master_id`. Its result has `continue: false`.
 Use `Converse.history(run_id:, terminal_id:, offset: 0, limit: 8)` to read a page of
-public turns. Retain the task records while a run or its history is needed. Intermediate
-task records can contain private review data.
+conversation or review turns. Retain the task records while a run or its history is needed.
+Review results include the accepted messages and evidence.
 
 ## License
 

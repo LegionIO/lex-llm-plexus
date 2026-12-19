@@ -4,6 +4,7 @@ require 'legion/logging'
 Legion::Logging.setup(level: 'fatal', log_stdout: false, log_file: File::NULL, async: false, color: false)
 require 'legion/settings'
 require 'legion/extensions'
+require 'legion/tools'
 require 'legion/llm'
 require 'legion/events'
 require 'legion/ingress'
@@ -98,6 +99,19 @@ class PlexusAmqpHost
     instances = Legion::Extensions.instance_variable_get(:@running_instances)
     consumers = instances.map { |actor| actor.class.name }.grep(/::Plexus::Actor::/).map { |name| name.split('::').last }
     raise 'unexpected subscription count' unless consumers.sort == (@enabled ? %w[Converse Deathmatch Turn] : [])
+
+    verify_catalog!
+  end
+
+  def verify_catalog!
+    Legion::Tools::Discovery.discover_and_register
+    response = @api.get('/api/extensions/tools', 'legion.rbac_principal' => PlexusOfflineInventory.submitter)
+    raise 'could not read tool inventory' unless response.status == 200
+
+    tools = Legion::JSON.load(response.body).fetch(:data).fetch(:tools).select { |tool| tool[:extension] == 'lex-llm_plexus' }
+    expected_names = @enabled ? %w[converse-compare converse-converse converse-history deathmatch-deathmatch deathmatch-request turn-advance] : []
+    names = tools.map { |tool| tool[:name].delete_prefix('legion-llm_plexus-') }
+    raise 'unexpected Plexus tool catalog' unless names.sort == expected_names && tools.none? { |tool| tool[:deferred] }
   end
 
   def post(path:, body:)
@@ -148,9 +162,11 @@ class PlexusAmqpHost
     raise 'missing nested review tasks' unless results.length == 8 && calls.size == 10
     raise 'missing reviewer handoffs' unless results.filter_map { |row| row.dig(:review, :depth) } == [2, 1]
     raise 'review changed its route' unless results.filter_map { |row| row[:review] }.map { |review| review[:fleet] } == [false, true]
-    raise 'wrong answer delivered to peer' unless calls.last[:messages].last.content == 'Stop the sprinkler.'
-    raise 'private review entered public history' unless branches.one? && branches.first[:turns] == 2 &&
-                                                         !Legion::JSON.dump(branches).match?(/cutoff|Twelve|minutes|Private review evidence/)
+
+    peer = calls.last[:messages].last.content
+    raise 'missing answer or shared review' unless peer.start_with?('Stop the sprinkler.') && peer.include?('Twelve exceeds ten.')
+    raise 'missing nested review in history' unless branches.one? && branches.first[:turns] == 2 &&
+                                                    branches.first.dig(:reviews, 0, :reviews, 0, :transcript)&.length == 2
   end
 
   def exercise_submissions!

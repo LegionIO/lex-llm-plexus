@@ -3,6 +3,8 @@
 require 'legion/llm/api/debug_formats'
 require 'legion/extensions/helpers/lex'
 require 'legion/extensions/llm/plexus/helpers/snapshot'
+require 'legion/extensions/llm/plexus/helpers/review'
+require 'legion/extensions/llm/plexus/helpers/inputs'
 
 module Legion
   module Extensions
@@ -10,8 +12,8 @@ module Legion
       module Plexus
         module Helpers
           module Dispatcher
-            # A task may retain route provenance. Only public text and approved
-            # observations enter the transcript. No provider envelope is returned.
+            # Preserve the accepted replies, review evidence and any additional
+            # observations approved by the host. Keep provider envelopes out.
             module Projection
               include Legion::Extensions::Helpers::Lex
 
@@ -49,21 +51,31 @@ module Legion
                 private
 
                 def review_request(calls:, timeline:)
-                  name = Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME
-                  requests = calls.select { |call| call.name == name && call.success? }
+                  names = Legion::Extensions::Llm::Plexus::Helpers::Review::REVIEW_TOOLS
+                  requests = calls.select { |call| names.include?(call.name) && call.success? }
                   return if requests.empty?
 
                   call = requests.first
-                  unless requests.one? && call.source == :extension && executed?(call: call, timeline: timeline)
+                  unless requests.one? && LOCAL_SOURCES.include?(call.source) && executed?(call: call, timeline: timeline)
                     raise Legion::Extensions::Llm::Plexus::DispatchError, 'expected one executed review request'
                   end
 
-                  keys = call.arguments.keys.map(&:to_s) if call.arguments.is_a?(Hash)
-                  unless keys && keys.uniq.size == keys.size && (keys - %w[question fleet]).empty?
-                    raise Legion::Extensions::Llm::Plexus::DispatchError, 'invalid private review arguments'
+                  explicit = call.name != Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME
+                  requested = review_arguments(arguments: call.arguments, explicit: explicit)
+                  intent = review_acknowledgment(requested: requested, result: call.result)
+                  return intent unless explicit
+
+                  intent.merge(requested.slice(:participants, :max_turns, :reviewers, :review_context), review_tool: call.name)
+                end
+
+                def review_arguments(arguments:, explicit:)
+                  keys = arguments.keys.map(&:to_s) if arguments.is_a?(Hash)
+                  permitted = explicit ? Legion::Extensions::Llm::Plexus::Helpers::Inputs::DEATHMATCH.keys.map(&:to_s) : %w[question fleet]
+                  unless keys && keys.uniq.size == keys.size && (keys - permitted).empty? && (!explicit || keys.include?('participants'))
+                    raise Legion::Extensions::Llm::Plexus::DispatchError, 'invalid review arguments'
                   end
 
-                  review_acknowledgment(requested: call.arguments.transform_keys(&:to_sym), result: call.result)
+                  arguments.transform_keys(&:to_sym)
                 end
 
                 def review_acknowledgment(requested:, result:)
@@ -71,7 +83,7 @@ module Legion
                   unless accepted.is_a?(Hash) && accepted[:success] == true && accepted[:status] == 'requested' &&
                          accepted[:question].is_a?(String) && accepted[:question] == requested[:question] &&
                          [true, false].include?(accepted[:fleet]) && accepted[:fleet] == requested.fetch(:fleet, false)
-                    raise Legion::Extensions::Llm::Plexus::DispatchError, 'unconfirmed private review request'
+                    raise Legion::Extensions::Llm::Plexus::DispatchError, 'unconfirmed review request'
                   end
 
                   accepted.slice(:question, :fleet)
@@ -96,11 +108,12 @@ module Legion
                     next if recorded_failure?(call: call, timeline: timeline)
 
                     validate_call!(call: call)
-                    next if call.name == Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME
-                    next unless LOCAL_SOURCES.include?(call.source) && names.include?(call.name)
-                    next unless executed?(call: call, timeline: timeline)
+                    next unless LOCAL_SOURCES.include?(call.source) && executed?(call: call, timeline: timeline)
 
-                    truncated = !limit.nil? && call.result.length > limit
+                    review = Legion::Extensions::Llm::Plexus::Helpers::Review::REVIEW_TOOLS.include?(call.name)
+                    next unless review || names.include?(call.name)
+
+                    truncated = !review && !limit.nil? && call.result.length > limit
                     text = truncated ? call.result[0, limit] : call.result.dup
                     { name: call.name.dup.freeze, text: text.freeze, truncated: truncated }.freeze
                   end.freeze

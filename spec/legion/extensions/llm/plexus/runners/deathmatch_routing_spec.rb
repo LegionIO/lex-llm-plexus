@@ -42,8 +42,10 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
       expect(flag).to include(type: 'boolean', default: false)
       expect(flag[:description]).to include('waiting', 'directly', 'queue', 'shared Fleet workers', 'unavailable')
     end
-    expect(described_class.request(question: question)).to eq(success: true, status: :requested, question: question, fleet: false)
-    expect(described_class.request(question: question, fleet: true)).to include(status: :requested, fleet: true)
+    publish(:local)
+    result = described_class.request(question: question)
+    expect(result).to include(success: true, outcome: :agreement, question: question, fleet: false)
+    expect(result[:dispatches].map { |turn| turn[:route][:model] }.uniq).to contain_exactly('timer', 'sensor')
   end
 
   it 'rejects non-booleans instead of treating a string such as "false" as a Fleet request' do
@@ -157,7 +159,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
           expect(inventory.calls.size).to eq(10)
           definition = described_class.definition_for(:request)
           inventory.calls.values_at(0, 2).each do |entry|
-            tool = entry[:tools].fetch(:internal_adversarial_consensus)
+            tool = entry[:tools].fetch(Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME.to_sym)
             expect(tool.description).to eq(definition[:desc])
             expect(tool.description).to include('End your turn', 'evidence')
             expect(tool.parameters).to eq(definition[:inputs])
@@ -169,7 +171,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
           expect(acknowledgments).to match([include(status: 'requested', fleet: true), include(status: 'requested', fleet: false)])
           turns = report[:tasks].select { |task| task[:status] == 'task.completed' }.drop(1)
           expect(turns.map { |task| task.dig(:function_args, :plexus, :fleet) }).to eq([false, true, false, false, true, true, false, false])
-          expect(inventory.calls.last[:messages].last.content).to eq('Stop the sprinkler.')
+          expect(inventory.calls.last[:messages].last.content).to include('Stop the sprinkler.', 'The cutoff applies.', 'Twelve exceeds ten.')
         end
       end
     end

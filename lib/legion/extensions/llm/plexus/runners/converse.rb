@@ -2,6 +2,7 @@
 
 require 'legion/extensions/helpers/lex'
 require 'legion/extensions/definitions'
+require 'legion/extensions/llm/plexus/helpers/dispatcher'
 require 'legion/extensions/llm/plexus/helpers/inputs'
 require 'legion/extensions/llm/plexus/helpers/turn_input'
 
@@ -15,14 +16,14 @@ module Legion
             include Legion::Extensions::Helpers::Lex
             extend Legion::Extensions::Definitions
 
-            definition :converse, mcp_exposed: false,
-                                  desc:        'Run a discussion and return the final answer, transcript and usage. ' \
+            definition :converse, mcp_exposed: true,
+                                  desc:        'Run an A2A discussion and return the final answer, transcript, reviews and usage. ' \
                                                'Use direct replies by default or fleet=true to wait for shared workers.',
                                   inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
                                     properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::CONVERSATION, required: %w[seed participants]
                                   )
-            definition :compare, mcp_exposed: false,
-                                 desc:        'Run a shared opening once and return the control and scrambled conversations. ' \
+            definition :compare, mcp_exposed: true,
+                                 desc:        'Run a Chicken Scramble. Share the opening, then compare the control and swapped authorship. ' \
                                               'Use direct calls or fleet=true for both branches.',
                                  inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
                                    properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::OPENING.merge(
@@ -30,12 +31,17 @@ module Legion
                                      reviewers:    Legion::Extensions::Llm::Plexus::Helpers::Inputs::REVIEWERS
                                    ), required: %w[seed participants scramble_after]
                                  )
-            definition :history, mcp_exposed: false, idempotent: true, desc: 'Read a page of public turns from a terminal branch.'
+            definition :history, mcp_exposed: true, idempotent: true,
+                                 desc: 'Read a page of a completed Tasker conversation or review using its run and terminal task IDs.',
+                                 inputs: Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
+                                   properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::HISTORY, required: %w[run_id terminal_id]
+                                 )
 
             def converse(seed:, participants:, mode: nil, max_turns: nil, scramble_after: nil,
-                         attribution: nil, substitutions: [], reviewers: nil, review_context: nil, fleet: false, **)
+                         attribution: nil, substitutions: [], reviewers: nil, review_context: nil, fleet: false, server_context: nil, **)
               Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
-                config: settings, seed: seed, participants: participants, mode: mode, max_turns: max_turns,
+                config: Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.entry_config(config: settings, server_context: server_context),
+                seed: seed, participants: participants, mode: mode, max_turns: max_turns,
                 scramble_after: scramble_after, attribution: attribution, substitutions: substitutions,
                 reviewers: reviewers, review_context: review_context, fleet: fleet
               )
@@ -56,11 +62,13 @@ module Legion
               { success: false, error: { code: :history_unavailable } }
             end
 
-            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: nil, reviewers: nil, review_context: nil, fleet: false, **)
+            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: nil, reviewers: nil, review_context: nil, fleet: false,
+                        server_context: nil, **)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'comparison needs a scramble boundary' unless scramble_after.is_a?(Integer)
 
               Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
-                config: settings, seed: seed, participants: participants, mode: mode, max_turns: max_turns,
+                config: Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.entry_config(config: settings, server_context: server_context),
+                seed: seed, participants: participants, mode: mode, max_turns: max_turns,
                 fork_after: scramble_after, reviewers: reviewers, review_context: review_context, fleet: fleet
               )
             end

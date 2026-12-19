@@ -23,12 +23,13 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
     expect(described_class.llm_required?).to be(true)
   end
 
-  it 'uses the framework lifecycle, Data and transport without recursive global MCP exposure' do
+  it 'uses the framework lifecycle, Data and transport with native MCP discovery' do
     expect(described_class.singleton_class.ancestors).to include(Legion::Extensions::Core)
     expect(described_class.data_required?).to be(true)
     expect(described_class.transport_required?).to be(true)
     expect(described_class.remote_invocable?).to be(true)
-    expect(described_class.mcp_tools?).to be(false)
+    expect(described_class.mcp_tools?).to be(true)
+    expect(described_class.mcp_tools_deferred?).to be(false)
   end
 
   it 'enables synchronous runs by default' do

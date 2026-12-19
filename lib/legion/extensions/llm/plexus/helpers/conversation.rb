@@ -42,7 +42,7 @@ module Legion
                   @scope&.turn = @transcript.size + 1
                   reply = Legion::Extensions::Llm::Plexus::Helpers::Exchange.play!(
                     session: @session, plan: @plan, transcript: @transcript, receipts: @receipts,
-                    fleet: @fleet, review: @scope&.available? == true
+                    fleet: @fleet, review: @scope&.requested_pair? == true
                   )
                   record_vote!(text: reply.fetch(:content)) if @session.open_ended?
                 end
@@ -64,10 +64,8 @@ module Legion
               entries = control[:transcript] + scrambled[:transcript].drop(after)
               # Each branch includes the same opening reviews. Their usage already
               # includes nested work, so count each root receipt exactly once.
-              if @scope
-                entries.concat(control.fetch(:reviews))
-                entries.concat(scrambled.fetch(:reviews).drop(prefix.fetch(:reviews).length))
-              end
+              entries.concat(control.fetch(:reviews, []))
+              entries.concat(scrambled.fetch(:reviews, []).drop(prefix.fetch(:reviews, []).length))
               {
                 success: complete, status: complete ? :completed : :error, run_id: @session.id,
                 fleet: @fleet, shared_turns: after, control: control, scrambled: scrambled,
@@ -114,7 +112,7 @@ module Legion
                 final = Legion::Extensions::Llm::Plexus::Helpers::Completion.without_vote(text: result[:answer])
                 result[:answer] = final unless final.empty?
               end
-              if @scope
+              if @scope && !@scope.receipts.empty?
                 result[:reviews] = @scope.receipts.freeze
                 result[:usage] = Legion::Extensions::Llm::Plexus::Result.total_usage(entries: [result, *@scope.receipts])
               end

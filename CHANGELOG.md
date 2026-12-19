@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0] - 2026-12-19
+
+- Register Plexus runners through LegionIO tool discovery, including the A2A
+  conversation, Chicken Scramble, deathmatch and review tools.
+- Let an ordinary chat request a review without first opening a Plexus session.
+  Use the host router to select reviewers when the caller has supplied no pair.
+- Return reviewer conversations, positions and evidence to callers and share
+  review results with subsequent participants, including after a scramble.
+- Expose the review tool under the standard `legion-llm_plexus-deathmatch-request`
+  name. Use `review_limit` and `review_depth` for optional operator limits.
+- Keep the original reviewer order and depth in fixed-length synchronous runs
+  when reviews end by vote. Open-ended runs still rotate through
+  the supplied pairs.
+
 ## [0.8.0] - 2026-12-18
 
 - Preserve the enclosing inference and tool timing when a synchronous reviewer
