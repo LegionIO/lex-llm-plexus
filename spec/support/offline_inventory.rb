@@ -62,7 +62,7 @@ class PlexusOfflineInventory
     end
   end
 
-  def publish(provider:, instance:, model:, tool_call: nil, tools: false, tier: :local, **, &script)
+  def publish(provider:, instance:, model:, tool_call: nil, tools: false, streaming: false, tier: :local, **, &script)
     key = Legion::Extensions::Llm::Inventory::Identity::InstanceKey.new(provider_family: provider, instance_id: instance)
     coordinator = Legion::Extensions::Llm::Inventory::ProbeCoordinator.new(instance_key: key, enqueue: ->(**) { true })
     callable = Provider.new(instance: instance, calls: @calls, tool_call: tool_call, script: script)
@@ -71,21 +71,28 @@ class PlexusOfflineInventory
     )
     @claims[key] = token
     probe = Legion::Extensions::Llm::Inventory::Registry.readiness_probe_started(instance_key: key, publisher_token: token)
+    draft = offering(model: model, tools: tools, tier: tier, streaming: streaming)
     Legion::Extensions::Llm::Inventory::Registry.activate_instance_snapshot(
-      instance_key: key, publisher_token: token, offerings: [offering(model: model, tools: tools, tier: tier)], sequence: 0, probe_token: probe
+      instance_key: key, publisher_token: token, offerings: [draft], sequence: 0, probe_token: probe
     )
   end
 
   private
 
-  def offering(model:, tools:, tier:)
+  def offering(model:, tools:, tier:, streaming:)
+    supported = streaming ? %i[chat stream_chat] : [:chat]
     operations = Legion::Extensions::Llm::Taxonomies::OPERATIONS.to_h do |operation|
-      status = operation == :chat ? :supported : :unsupported
+      status = supported.include?(operation) ? :supported : :unsupported
       [operation, Legion::Extensions::Llm::Inventory::OperationEvidence.new(operation: operation, status: status, source: :provider_implementation)]
     end
     unknown = Legion::Extensions::Llm::Inventory::ValueEvidence.new(status: :unknown, source: :absent)
     window = Legion::Extensions::Llm::Inventory::ValueEvidence.new(status: :known, value: 131_072, source: :provider_catalog)
     capabilities = {}
+    if streaming
+      capabilities[:streaming] = Legion::Extensions::Llm::Inventory::CapabilityEvidence.new(
+        capability: :streaming, status: :supported, source: :provider_implementation
+      )
+    end
     if tools
       capabilities[:tools] = Legion::Extensions::Llm::Inventory::CapabilityEvidence.new(
         capability: :tools, status: :supported, source: :provider_implementation
@@ -119,6 +126,17 @@ class PlexusOfflineInventory
         thinking: Legion::Extensions::Llm::Canonical::Thinking.build(content: 'private reasoning', signature: 'private-signature'),
         usage: Legion::Extensions::Llm::Canonical::Usage.build(input_tokens: 3, output_tokens: 2)
       )
+    end
+
+    def stream_chat(messages, model:, **)
+      response = chat(messages, model: model, **)
+      chunk = Legion::Extensions::Llm::Canonical::Chunk
+      response.tool_calls.each do |call|
+        yield chunk.tool_call_delta(tool_call: call, item_id: call.id, request_id: 'fixture-stream')
+      end
+      yield chunk.text_delta(delta: response.text, request_id: 'fixture-stream') unless response.text.empty?
+      yield chunk.done(request_id: 'fixture-stream', stop_reason: response.stop_reason, usage: response.usage)
+      response
     end
 
     def disconnect

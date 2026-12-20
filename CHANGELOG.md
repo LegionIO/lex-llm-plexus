@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.12.0] - 2026-12-20
+
+- Report live turns, comparison branches and nested reviews through the
+  host’s canonical tool stream. The calling model still receives one result.
+
+## [0.11.1] - 2026-12-20
+
+- Run equivalent comparisons once within one native tool batch. Return the
+  original run ID and call ID for duplicates with no additional turn usage.
+  Keep changed arguments and independent model replies separate.
+
+## [0.11.0] - 2026-12-20
+
+- Summarize the actual authors, request IDs and word counts of shared and divergent
+  turns from dispatch receipts. Keep this information out of participant prompts.
+- Allow callers to page through recent synchronous results by full run ID
+  in the same conversation. Tasker history still uses the terminal task ID.
+- Keep integration test spools in a disposable home directory.
+
+## [0.10.0] - 2026-12-19
+
+- Accept exact model names and SSoT inference lane IDs in conversations,
+  scrambles, deathmatches and nested reviewer pairs. Keep named seats and
+  existing provider and instance pins. Derive missing seat names from their position.
+- Preserve explicit lane IDs through Tasker and verify them against the serving
+  route. Point agents to `legion_list_llm_offerings` for model discovery.
+
 ## [0.9.2] - 2026-12-19
 
 - Return a failed Legion task with an `invalid_session` error for invalid

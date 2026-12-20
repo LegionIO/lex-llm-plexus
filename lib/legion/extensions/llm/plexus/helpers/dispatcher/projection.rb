@@ -21,10 +21,14 @@ module Legion
               LOCAL_SOURCES = %i[extension registry].freeze
 
               class << self
-                def project(inference:, response:, observation_tools:, observation_chars:, review: false, **)
+                def project(inference:, response:, observation_tools:, observation_chars:, review: false, lane_id: nil, **)
                   validate_envelope!(inference: inference, response: response)
                   canonical = Legion::LLM::API::DebugFormats.canonicalize_response(response)
                   validate_route!(pins: inference.trusted_constraints, routing: canonical.routing)
+                  if lane_id && response.routing[:offering_id] != lane_id
+                    raise Legion::Extensions::Llm::Plexus::DispatchError, 'response offering_id disagrees with the requested lane_id'
+                  end
+
                   path = dispatch_path(inference: inference, response: response)
                   validate_stop!(canonical: canonical, request_id: inference.id)
 
@@ -186,7 +190,8 @@ module Legion
                 end
 
                 def validate_route!(pins:, routing:)
-                  return if routing[:provider].to_s == pins.provider && routing[:model].to_s == pins.model &&
+                  return if !routing[:provider].to_s.empty? && (pins.provider.nil? || routing[:provider].to_s == pins.provider) &&
+                            routing[:model].to_s == pins.model &&
                             (pins.instance_id.nil? || routing[:instance].to_s == pins.instance_id)
 
                   raise Legion::Extensions::Llm::Plexus::DispatchError, 'response routing disagrees with the seat pins'

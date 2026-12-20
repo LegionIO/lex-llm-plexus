@@ -73,6 +73,8 @@ module Legion
               entries.each_with_object({}) do |entry, by_turn|
                 attributes = normalize_substitution(entry: entry)
                 turn = attributes[:turn]
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'substitution requires a provider' if attributes[:provider].nil?
+
                 unless turn.is_a?(Integer) && turn.positive? && (limit.nil? || turn <= limit) && !by_turn.key?(turn)
                   raise Legion::Extensions::Llm::Plexus::InvalidSessionError,
                         'substitution needs a unique in-range turn'

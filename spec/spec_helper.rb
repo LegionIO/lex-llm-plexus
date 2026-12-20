@@ -1,5 +1,12 @@
 # frozen_string_literal: true
 
+require 'tmpdir'
+# Background metering can outlive a fixture's settings overlay.
+spec_home = Dir.mktmpdir('plexus-spec-')
+owner_pid = Process.pid
+ENV['HOME'] = spec_home
+at_exit { FileUtils.remove_entry_secure(spec_home) if Process.pid == owner_pid && File.directory?(spec_home) }
+
 ENV['LEGION_DNS_BOOTSTRAP'] = 'false'
 ENV['LEGION_MODE'] = 'lite'
 

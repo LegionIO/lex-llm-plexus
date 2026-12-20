@@ -246,6 +246,19 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
       expect(result[:content]).to eq('answer')
     end
 
+    it 'checks the full offering id on exact lanes and rejects a missing or substituted receipt' do
+      lane = 'local:example:primary:inference:model-a'
+      seat = Legion::Extensions::Llm::Plexus::Participant.build(id: :alpha, lane_id: lane)
+      [nil, 'direct:example:primary:inference:model-a'].each do |wrong|
+        expect do
+          dispatch(seat: seat) do |inference|
+            expect(inference.trusted_constraints).to have_attributes(tier: :local, instance_id: 'primary', model: 'model-a', provider: 'example')
+            reply(inference: inference, routing: inference.routing.merge(offering_id: wrong))
+          end
+        end.to raise_error(Legion::Extensions::Llm::Plexus::DispatchError, /offering_id/)
+      end
+    end
+
     it 'rejects an auto-routing alias before calling any executor' do
       expect do
         dispatch(seat: participant.with(model: 'legionio')) { raise ArgumentError, 'executor must never be reached' }

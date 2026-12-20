@@ -1,5 +1,11 @@
 # frozen_string_literal: true
 
+require 'digest'
+require 'mcp'
+require 'timeout'
+require 'legion/llm/caller_identity'
+require 'legion/llm/publisher_identity'
+require 'legion/context'
 require 'legion/extensions/helpers/lex'
 require 'legion/transport/task/protocol'
 require 'legion/extensions/llm/plexus/errors'
@@ -9,13 +15,45 @@ module Legion
     module Llm
       module Plexus
         module Helpers
-          # Completed Turn tasks are the transcript. One query per projection,
-          # scoped to a master task and run, with the order from the branch.
+          # Read synchronous replies in their chat or reconstruct Tasker branches
+          # from completed Turn tasks under the same master task and run.
           module History
             include Legion::Extensions::Helpers::Lex
             include Legion::Transport::Task::Protocol::Helper
 
             BRANCHES = %w[single prefix control scrambled review].freeze
+
+            # Direct turns never create terminal tasks. Keep a short-lived copy
+            # of the public transcript and receipts only when the host can scope it.
+            def remember(result:, server_context: nil, **)
+              return result if result[:continue] || result[:duplicate_of] || !result[:run_id] || !result[:success]
+
+              key = recent_key(run_id: result[:run_id], server_context: server_context)
+              available = key && store_recent(key: key, result: result)
+              { history_available: !!available }.merge(result)
+            end
+
+            def recent_page(run_id:, offset:, limit:, server_context: nil, **)
+              unless offset.is_a?(Integer) && offset >= 0 && valid_page_size?(limit: limit)
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid history query'
+              end
+
+              key = recent_key(run_id: run_id, server_context: server_context)
+              record = key && load_recent(key: key)
+              unless record.is_a?(Hash) && record[:run_id] == run_id
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'no recent run in this conversation'
+              end
+
+              page = record.slice(:run_id, :shared_turns, :usage).merge(success: true, offset: offset)
+              if record[:control]
+                %i[control scrambled].each do |name|
+                  page[name] = slice_branch(branch: record[name], offset: offset, limit: limit)
+                end
+              else
+                page[:branch] = slice_branch(branch: record, offset: offset, limit: limit)
+              end
+              page
+            end
 
             def turn_tasks
               runners = Legion::Data::Model::Runner.where(namespace: Legion::Extensions::Llm::Plexus::Runners::Turn.name)
@@ -61,6 +99,87 @@ module Legion
             end
 
             private
+
+            def recent_key(run_id:, server_context:)
+              return unless run_id.is_a?(String) && run_id.match?(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/)
+
+              scope = if ::Thread.current[:legion_current_tool_name]
+                        ::Thread.current[:legion_current_tool_scope]
+                      elsif server_context.is_a?(::MCP::ServerContext)
+                        mcp_scope(server_context: server_context)
+                      else
+                        session = Legion::Context.current_session
+                        [:session, session.user_id, session.session_id] if session && !session.user_id.to_s.empty? && !session.session_id.to_s.empty?
+                      end
+              return if scope.nil? || scope.to_s.empty?
+
+              "history:#{Digest::SHA256.hexdigest(json_dump([scope, run_id]))}"
+            end
+
+            def mcp_scope(server_context:)
+              return unless server_context.respond_to?(:[]) && !server_context[:conversation_id].to_s.empty?
+
+              source = server_context[:identity]
+              identity = Legion::LLM::CallerIdentity.normalize(caller: source)
+              auth = server_context.auth_info
+              if auth
+                return if auth.subject.to_s.empty? && auth.client_id.to_s.empty?
+              elsif identity[:identity].to_s.empty? || Legion::LLM::PublisherIdentity.generic_requested_by?(identity)
+                return
+              end
+
+              tenant = source[:tenant_id] if source.is_a?(Hash)
+              [:mcp, server_context[:conversation_id], tenant, identity[:type], identity[:identity], auth&.issuer, auth&.subject, auth&.client_id]
+            end
+
+            def store_recent(key:, result:)
+              return false unless local_cache_connected? || cache_connected?
+
+              record = if result[:control]
+                         result.slice(:run_id, :shared_turns, :usage).merge(
+                           control: public_branch(branch: result[:control]), scrambled: public_branch(branch: result[:scrambled])
+                         )
+                       else
+                         public_branch(branch: result)
+                       end
+              value = json_dump(record)
+              return local_cache_set(key, value, phi: true) if local_cache_connected?
+
+              cache_set(key, value, phi: true)
+            rescue IOError, SystemCallError, RuntimeError => e
+              handle_exception(e, level: :warn, operation: :plexus_history_write)
+              false
+            end
+
+            def load_recent(key:)
+              value = if local_cache_connected?
+                        local_cache_get(key)
+                      elsif cache_connected?
+                        cache_get(key)
+                      end
+              json_load(value) if value.is_a?(String)
+            rescue Legion::JSON::ParseError, IOError, SystemCallError, Timeout::Error => e
+              handle_exception(e, level: :warn, operation: :plexus_history_read)
+              nil
+            end
+
+            def public_branch(branch:)
+              branch.slice(:session_id, :run_id, :branch, :participants, :turns, :transcript, :dispatches, :usage, :status, :outcome)
+            end
+
+            def slice_branch(branch:, offset:, limit:)
+              unless branch.is_a?(Hash) && branch[:transcript].is_a?(Array) && branch[:dispatches].is_a?(Array) &&
+                     branch[:turns] == branch[:transcript].length && branch[:turns] == branch[:dispatches].length
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'incomplete history record'
+              end
+
+              page = branch.except(:transcript, :dispatches)
+              %i[transcript dispatches].each do |key|
+                rows = branch.fetch(key)
+                page[key] = rows.slice(offset, limit || rows.size) || []
+              end
+              page
+            end
 
             def valid_page_size?(limit:)
               ceiling = settings[:turn_limit]

@@ -40,6 +40,18 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Session do
       expect(restored.metadata[:baseline]).to be_frozen
     end
 
+    it 'round trips named and unnamed raw models and exact lanes as plain Tasker arguments' do
+      lane = 'local:fixture:one:inference:model:tag'
+      session = described_class.build(seed: 'task', mode: :agreement, participants: [lane, { 'model' => 'other:tag' }, 'last'])
+      wire = Legion::JSON.load(Legion::JSON.dump(session.to_h))
+      expect(wire[:participants].first).to eq(id: 'l1', lane_id: lane)
+      restored = described_class.from_h(value: wire)
+      expect(restored).to eq(session)
+      expect(restored.participants.map(&:id)).to eq(%i[l1 l2 l3])
+      expect(restored.participants.first).to have_attributes(provider: 'fixture', instance: 'one', tier: :local, model: 'model:tag')
+      expect(restored.participants[1]).to have_attributes(provider: nil, instance: nil, tier: nil, model: 'other:tag')
+    end
+
     it 'keeps ordinary metadata without filling it from local settings' do
       payload = session.with(metadata: { tags: ['sample'] }).to_h
       restored = described_class.from_h(value: Legion::JSON.load(Legion::JSON.dump(payload)))
@@ -138,8 +150,8 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Session do
     end
 
     it 'rejects malformed seats rather than constructing unpinned routes' do
-      [nil, 'm', [], {}, { provider: 'local', model: 'm' }, { id: :l2, provider: :local },
-       { id: :l2, model: 'm' }].each do |invalid|
+      [nil, '', [], {}, { provider: 'local' }, { id: :l2, provider: :local },
+       { id: :l2, model: nil }].each do |invalid|
         expect { described_class.build(**options, participants: [participants.first, invalid]) }
           .to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
       end

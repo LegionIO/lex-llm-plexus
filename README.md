@@ -39,7 +39,7 @@ and provider limits.
 | `legion-llm_plexus-converse-compare` | Run a Chicken Scramble. Supply two seats and `scramble_after`. |
 | `legion-llm_plexus-deathmatch-deathmatch` | Ask a specific pair to check a claim. |
 | `legion-llm_plexus-deathmatch-request` | Ask for a review with just a question. The host can choose the pair. |
-| `legion-llm_plexus-converse-history` | Read a page of a persisted Tasker branch, including a deathmatch. |
+| `legion-llm_plexus-converse-history` | Read a recent result in this chat or a persisted Tasker branch, including a deathmatch. |
 | `legion-llm_plexus-turn-advance` | Advance a recorded Tasker child. The task and its original arguments must match. |
 
 After restarting the daemon with this version, call `legion_list_all_tools` with
@@ -55,14 +55,49 @@ extension lifecycle handle both use `lex-llm-plexus`.
 
 ### Pick two model seats
 
-Inspect the host's advertised inference offerings. Use the exact family, model and instance
-values in your request. Two seats may share the same model or instance.
+Call `legion_list_llm_offerings` with `{"chat_eligible":true}` in a chat on
+`legion-llm` 0.16.47 or later. The result groups live offerings by provider,
+instance, model, tier and type. Copy a model name for flexible placement or
+the full `lane_id` for a specific route. Use `{}` to see all published
+offerings allowed by policy, including blocked lanes and their reasons.
+
+For example, replace these sample values with names and IDs from the tool
+and call `legion-llm_plexus-converse-compare`.
+
+```json
+{
+  "seed": "Which approach is more novel, canonical translation or a single routing inventory?",
+  "participants": ["sensor:2", "local:fixture:secondary:inference:timer:1"],
+  "max_turns": 6,
+  "scramble_after": 3
+}
+```
+
+These forms can be mixed in `participants` and in nested `reviewers` pairs.
+
+| Seat | Routing |
+| --- | --- |
+| `"timer:1"` | Pin the exact model. SSoT picks an eligible provider and instance on each turn. |
+| `"local:fixture:secondary:inference:timer:1"` | Pin the entire inference lane including its tier. |
+| `{"id":"judge","model":"timer:1","provider":"fixture","instance":"secondary"}` | Name the seat and optionally constrain the model by provider or instance. |
+| `{"id":"judge","lane_id":"local:fixture:secondary:inference:timer:1"}` | Name the seat and pin the lane. Omit other routing fields. |
+
+Seat IDs default to `l1`, `l2`, and so on in speaking order. They must be
+unique. Two seats may share a model or instance. Keep tags and prefixes intact.
+Use `fleet:true` for Fleet lanes. A stale lane, unavailable model or conflicting
+Fleet choice fails without switching to a different model. Check
+`dispatches[].route.offering_id` for the actual lane used on each turn.
+The inventory tool checks a new chat. Longer prompts or required tools can
+change eligibility at execution time.
+
+The HTTP inventory also exposes lane IDs. Its health field describes the
+instance, so a healthy listing alone does not guarantee chat eligibility.
 
 ```sh
 LEGION_URL=http://127.0.0.1:4567
 curl -fsS "$LEGION_URL/api/llm/models" |
   jq '.data.offerings[] | select(.type == "inference" and .health.available == true) |
-      {provider: .provider_family, model, instance: .provider_instance, tier}'
+      {lane_id: .offering_id, provider: .provider_family, model, instance: .provider_instance, tier}'
 ```
 
 ### Run the three operations
@@ -104,6 +139,18 @@ With the standard Runner response, `data.result.answer` is the last public answe
 the route, request ID, conversation ID, turn number and projection digest for each turn.
 A failed dispatch returns the accepted prefix and a structured error. Treat the final
 answer as the last participant's position. Participants can disagree.
+
+A synchronous result with `history_available: true` can be read again by the same
+caller in the same chat. Pass the full `run_id` to `legion-llm_plexus-converse-history`
+and omit `terminal_id`. For example, `offset: 3, limit: 2` reads turns four and five.
+A comparison returns the corresponding pages under `control` and `scrambled`.
+A single conversation or review returns `branch`. Reading a page makes no model calls.
+
+Native chat history requires the caller scope supplied by `legion-llm` 0.16.48 or later.
+Plexus uses the host cache and its configured expiry, subject to the sensitive-data
+TTL. It stores the public transcript, dispatches and summary fields. When the cache
+or caller scope is unavailable, keep the returned result. An expired or mismatched
+run returns `history_unavailable`. Tasker history uses its persisted task IDs.
 
 When a task supplies an invalid turn count, a missing or impossible comparison
 boundary, or duplicate seats, Plexus returns `success: false`, `continue: false`
@@ -167,6 +214,13 @@ Control                   A B A B     |    A B A B
 Scrambled                 A B A B     |    B A B A
 ```
 
+With `legion-llm` 0.16.49 or later, equivalent comparisons requested in the
+same model reply run once. Plexus compares the validated seats, mode, turn
+budget, cut, routing and review settings after applying defaults. Each duplicate
+returns the same `run_id`, a `duplicate_of` reference to the first tool call
+and empty usage. Use the original result for the transcript. A later model
+reply or an independent request can repeat the experiment.
+
 Both first continuations see the same input. The opening runs once, then the runner
 finishes the control and the scrambled branch in sequence. Two eight-turn branches
 with four shared turns use twelve public inferences. If the opening fails, the runner
@@ -178,6 +232,11 @@ returns the failed prefix. A later failure in one branch leaves the other result
 - `substitutions: [{ turn: 5, provider: "other", model: "another-model" }]` changes the
   route for one turn while preserving the seat. Add `persist: true` for future turns.
 - A transcript index starts at zero. Intervention and receipt turn numbers start at one.
+- `turn_authors.shared` lists the opening once. `turn_authors.control` and
+  `turn_authors.scrambled` list only the replies after the cut. Each entry gives
+  `turn`, `seat`, the actual serving `model`, the Ledger `request_id` and the word count. Hyphenated
+  words and contractions count as one. Standalone punctuation does not count.
+  Use those receipts for attribution. The comparison does not score reply quality.
 
 ### Let the participants finish
 
@@ -293,6 +352,24 @@ Plexus does not impose a question length or truncate evidence by default.
 The host owns tool execution, timeouts, repeated-call handling, context windows
 and provider limits. An open-ended call can continue to incur inference costs
 as long as the participants keep working.
+
+## Live tool progress
+
+With `stream: true`, the host reports each turn as it starts and when it
+finishes. A comparison runs the shared turns once, then reports control and
+scrambled turns separately. Nested reviews include their depth. For example,
+
+```text
+Plexus · shared · turn 1/6 started
+Plexus · review depth 1 · turn 1/2 started
+Plexus · review depth 1 · turn 1/2 completed by gemma-4-31b-it
+```
+
+Messages, Responses and Chat Completions receive the same status. An
+open-ended run shows the current turn without a total. Status never enters
+the participants' histories or the evidence. The runner returns one tool
+result to the requesting model after the run finishes. During a slow turn
+the host sends transport keepalives at `llm.streaming.keep_alive_interval_ms`.
 
 ## Optional persisted task chains
 

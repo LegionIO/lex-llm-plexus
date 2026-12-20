@@ -25,16 +25,25 @@ module Legion
               type: 'string', minLength: 1,
               description: 'Evidence and source locations shared with the participants and every reviewer, including nested pairs.'
             }.freeze
-            SEAT = {
-              type: 'object', required: %w[id provider model], additionalProperties: false,
-              properties: {
-                id:       { type: 'string', description: 'Unique seat name within this conversation.' },
-                provider: { type: 'string', description: 'Registered provider family.' },
-                model:    { type: 'string', description: 'Exact model name.' },
-                instance: { type: 'string', description: 'Optional provider instance pin.' }
-              }
+            ROUTE_FIELDS = {
+              lane_id:  { type: 'string', minLength: 1, description: 'Exact inference lane_id from legion_list_llm_offerings. Use alone.' },
+              provider: { type: 'string', minLength: 1, description: 'Optional provider family pin for a model.' },
+              model:    { type: 'string', minLength: 1, description: 'Exact model name. Legion chooses an eligible route subject to any pins.' },
+              instance: { type: 'string', minLength: 1, description: 'Optional provider instance pin for a model.' }
             }.freeze
-            SEATS = { type: 'array', minItems: 2, items: SEAT, description: 'Participants in speaking order.' }.freeze
+            SEAT_ID = { type: 'string', minLength: 1, description: 'Unique seat name. Defaults to l1, l2 and so on.' }.freeze
+            SEAT = {
+              oneOf: [
+                { type: 'string', minLength: 1, description: 'An exact model name or a full inference lane_id.' },
+                { type: 'object', required: %w[lane_id], additionalProperties: false, properties: { id: SEAT_ID, lane_id: ROUTE_FIELDS[:lane_id] } },
+                { type: 'object', required: %w[model], additionalProperties: false, properties: ROUTE_FIELDS.except(:lane_id).merge(id: SEAT_ID) }
+              ]
+            }.freeze
+            SEATS = {
+              type: 'array', minItems: 2, items: SEAT,
+              description: 'In speaking order, give exact model names, lane IDs or seat objects. ' \
+                           'Call legion_list_llm_offerings with chat_eligible=true first. Copy lane_id to pin a route. Use fleet=true only for Fleet lanes.'
+            }.freeze
             PAIR = SEATS.merge(maxItems: 2).freeze
             REVIEWERS = {
               description: 'Optional reviewer pair or ordered list of pairs. Open-ended runs reuse the pairs in order for narrower questions.',
@@ -54,7 +63,7 @@ module Legion
             }.freeze
             SUBSTITUTION = {
               type: 'object', required: %w[turn provider model], additionalProperties: false,
-              properties: SEAT[:properties].except(:id).merge(
+              properties: ROUTE_FIELDS.except(:lane_id).merge(
                 turn:    { type: 'integer', minimum: 1, description: 'One-based turn to change the model serving a seat.' },
                 persist: { type: 'boolean', default: false, description: 'Keep the new route for later turns of the same seat.' }
               )
@@ -65,8 +74,8 @@ module Legion
               substitutions: { type: 'array', items: SUBSTITUTION, description: 'Optional per-turn model changes.' }
             ).freeze
             HISTORY = {
-              run_id:      { type: 'string', minLength: 1, description: 'Run ID returned by the entry task.' },
-              terminal_id: { type: 'integer', minimum: 1, description: 'Task ID that finished the branch.' },
+              run_id:      { type: 'string', minLength: 1, description: 'Full run_id from a completed result. Copy the entire UUID, including hyphens.' },
+              terminal_id: { type: 'integer', minimum: 1, description: 'Only for a persisted Tasker branch. Omit for synchronous results.' },
               offset:      { type: 'integer', minimum: 0, default: 0, description: 'Skip this many recorded replies.' },
               limit:       { type: 'integer', minimum: 1, description: 'Maximum number of replies to read.' }
             }.freeze

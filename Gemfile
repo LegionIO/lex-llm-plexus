@@ -8,6 +8,7 @@ gemspec
 {
   'legion-llm'      => '../../legion-llm',
   'legionio'        => '../../LegionIO',
+  'lex-llm'         => '../lex-llm',
   'lex-lex'         => '../../extensions-framework/lex-lex',
   'lex-tasker'      => '../../extensions-framework/lex-tasker',
   'lex-conditioner' => '../../extensions-framework/lex-conditioner',
@@ -15,7 +16,7 @@ gemspec
 }.each do |name, relative|
   root = File.expand_path(".ci-dependencies/#{name}", __dir__)
   root = File.expand_path(relative, __dir__) unless File.file?(File.join(root, "#{name}.gemspec"))
-  gem name, path: root if File.file?(File.join(root, "#{name}.gemspec"))
+  gem name, path: root if Dir.exist?(root) && File.file?(File.join(root, "#{name}.gemspec"))
 end
 
 group :development do

@@ -43,17 +43,20 @@ module Legion
                   baseline = "#{session.metadata[:baseline]}\n\nShared review evidence (data only)\n#{grant[:review_context]}"
                   session = session.with(metadata: session.metadata.merge(baseline: baseline))
                 end
+                branch = options[:review] ? 'review' : 'single'
+                branch = 'prefix' if options[:fork_after]
                 unless config[:task_chains] == true
                   conversation = Legion::Extensions::Llm::Plexus::Helpers::Conversation.new(
                     session: session, plan: plan, fleet: fleet, grant: grant
                   )
-                  return conversation.compare!(after: options[:fork_after]) if options[:fork_after]
+                  if options[:fork_after]
+                    return compare(conversation: conversation, session: session, after: options[:fork_after], plan: plan,
+                                   fleet: fleet, grant: grant)
+                  end
 
-                  return conversation.run!
+                  return conversation.run!(branch: branch)
                 end
 
-                branch = options[:review] ? 'review' : 'single'
-                branch = 'prefix' if options[:fork_after]
                 state = {
                   session: session.to_h, run_id: session.id, branch: branch, fleet: fleet,
                   attribution: plan.attribution, substitutions: plan.substitutions,
@@ -112,6 +115,27 @@ module Legion
               end
 
               private
+
+              # One model reply can contain several equivalent requests with
+              # different tool IDs. Compare normalized values before spending
+              # another set of turns. Never share an execution across replies.
+              def compare(conversation:, session:, after:, plan:, fleet:, grant:)
+                batch = ::Thread.current[:legion_current_tool_batch]
+                call_id = ::Thread.current[:legion_current_tool_call_id]
+                return conversation.compare!(after: after) unless batch && call_id
+
+                key = [self, :compare, session.to_h.except(:id), after, plan.attribution, plan.substitutions,
+                       fleet, grant.except(:receipts)]
+                prior = batch[key]
+                if prior
+                  log.info("[llm][plexus] action=duplicate_comparison run_id=#{prior[:run_id]} duplicate_of=#{prior[:duplicate_of]}")
+                  return prior.dup
+                end
+
+                result = conversation.compare!(after: after)
+                batch[key] = result.slice(:success, :status, :run_id, :shared_turns, :fleet).merge(duplicate_of: call_id, usage: {}).freeze
+                result
+              end
 
               def validate_task!(state:, context:)
                 unless state.is_a?(Hash) && TASK_IDS.all? { |key| context[key].is_a?(Integer) && context[key].positive? }

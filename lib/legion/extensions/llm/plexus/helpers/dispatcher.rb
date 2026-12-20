@@ -42,7 +42,7 @@ module Legion
                 inference = build_request(participant: participant, request: request, session: session, review: review, fleet: fleet)
                 response = execute(inference: inference, session: session, participant: participant)
                 Legion::Extensions::Llm::Plexus::Helpers::Dispatcher::Projection.project(
-                  inference: inference, response: response,
+                  inference: inference, response: response, lane_id: participant.lane_id,
                   observation_tools: settings[:observation_tools], review: task_review?(review: review),
                   observation_chars: session.metadata[:observation_chars]
                 )
@@ -55,6 +55,9 @@ module Legion
 
               def build_request(participant:, request:, session:, review: false, fleet: false, **)
                 Legion::Extensions::Llm::Plexus::Helpers::Inputs.validate_fleet!(fleet: fleet)
+                tier = participant.tier
+                raise Legion::Extensions::Llm::Plexus::DispatchError, "lane_id requires fleet=#{tier == :fleet}" if tier && (tier == :fleet) != fleet
+
                 context = Legion::Context.current_task_context.to_h.slice(*TASK_FIELDS)
                 inference = Legion::LLM::Inference::Request.build(
                   messages:        request.fetch(:messages),
@@ -63,7 +66,7 @@ module Legion
                     provider: participant.provider,
                     model:    participant.model,
                     instance: participant.instance,
-                    tier:     (:fleet if fleet)
+                    tier:     fleet ? :fleet : tier
                   }.compact,
                   generation:      { temperature: session.metadata.fetch(:temperature) },
                   tools:           review ? [review_definition] : nil,
@@ -177,12 +180,14 @@ module Legion
               def direct_request(inference:)
                 Legion::LLM::Router.tier_priority.each do |tier|
                   next if tier == :fleet || !Legion::LLM::Router.tier_available?(tier)
+                  next if inference.trusted_constraints.tier && tier != inference.trusted_constraints.tier
 
                   candidate = on_tier(inference: inference, tier: tier)
                   router = Legion::LLM::Router.new(request: candidate, operation: :chat, body_model: nil)
                   return candidate if router.lane_available?
                 end
-                raise Legion::Extensions::Llm::Plexus::DispatchError, 'no matching direct provider'
+                raise Legion::Extensions::Llm::Plexus::DispatchError,
+                      'no matching direct provider. Call legion_list_llm_offerings with chat_eligible=true and copy an exact non-Fleet lane_id or model name.'
               end
 
               def review_definition
@@ -198,7 +203,8 @@ module Legion
               def validate_pins!(pins:, participant:)
                 # The chat convenience helper drops instance constraints. Validate
                 # the exact pins after native request normalization, before dispatch.
-                return if pins.provider == participant.provider.to_s && pins.model == participant.model &&
+                return if pins.provider == participant.provider&.to_s && pins.model == participant.model &&
+                          (!participant.tier || participant.tier == pins.tier) &&
                           (participant.instance.nil? || pins.instance_id == participant.instance.to_s)
 
                 raise Legion::Extensions::Llm::Plexus::DispatchError, 'seat requires explicit routing pins'

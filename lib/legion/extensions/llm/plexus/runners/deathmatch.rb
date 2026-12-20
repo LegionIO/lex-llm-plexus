@@ -20,7 +20,7 @@ module Legion
 
             definition :deathmatch, mcp_exposed: true,
                                     desc:        'Run an A2A deathmatch on a yes/no question. Return both decisions, evidence and the transcript. ' \
-                                                 'Omit fleet for direct calls or set fleet=true to wait for shared workers. ' \
+                                                 'Use legion_list_llm_offerings for model names or lane IDs. Choose direct calls or fleet=true. ' \
                                                  'When Tasker returns status "requested", end the turn and wait for the review.',
                                     inputs:      Legion::Extensions::Llm::Plexus::Helpers::Inputs.schema(
                                       properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::DEATHMATCH,
@@ -51,9 +51,10 @@ module Legion
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review unavailable for this turn'
               else
                 pair = Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.review_pair(question: text, fleet: fleet)
-                Legion::Extensions::Llm::Plexus::Helpers::Review.start(
+                result = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
                   question: text, participants: pair, config: settings.merge(task_chains: false), fleet: fleet
                 )
+                Legion::Extensions::Llm::Plexus::Helpers::History.remember(result: result, server_context: server_context)
               end
             rescue Legion::Extensions::Llm::Plexus::InvalidSessionError => e
               Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.invalid_session(error: e, runner: self, function: __method__, server_context: server_context)
@@ -79,11 +80,12 @@ module Legion
                 # tool receipt. Carry the count MCP actually passed to the runner.
                 request(question: question, fleet: fleet).merge(max_turns: max_turns.nil? ? 0 : max_turns)
               else
-                Legion::Extensions::Llm::Plexus::Helpers::Review.start(
+                result = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
                   config: Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.entry_config(config: settings, server_context: server_context),
                   question: question, participants: participants, max_turns: max_turns,
                   reviewers: reviewers, review_context: review_context, fleet: fleet
                 )
+                Legion::Extensions::Llm::Plexus::Helpers::History.remember(result: result, server_context: server_context)
               end
             rescue Legion::Extensions::Llm::Plexus::InvalidSessionError => e
               Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.invalid_session(error: e, runner: self, function: __method__, server_context: server_context)

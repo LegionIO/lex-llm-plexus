@@ -91,7 +91,9 @@ module Legion
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'a session requires at least two participants'
             end
 
-            seats = values.map { |seat| Legion::Extensions::Llm::Plexus::Participant.from_input(value: seat) }
+            seats = values.each_with_index.map do |seat, index|
+              Legion::Extensions::Llm::Plexus::Participant.from_input(value: seat, default_id: "l#{index + 1}")
+            end
             raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'per-seat system_baseline is unsupported' if seats.any?(&:system_baseline)
             raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'participant IDs must be unique' unless seats.map(&:id).uniq.size == seats.size
 
