@@ -132,6 +132,24 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
       end
     end
 
+    it 'resumes a Tasker deathmatch using the confirmed integer without replaying a quoted count' do
+      name = 'legion-llm_plexus-deathmatch-deathmatch'
+      asked = { question: 'Did the timer expire?', participants: [{ id: 'first' }, { id: 'second' }], max_turns: '2' }
+      event = { category: :tool, key: "tool:execute:#{name}", data: { tool_call_id: 'call-1', source_type: :extension, status: :success } }
+      resume = lambda do |count|
+        granted = { success: true, status: 'requested', question: asked[:question], fleet: false, max_turns: count }
+        call = Legion::Extensions::Llm::Canonical::ToolCall.build(
+          name: name, id: 'call-1', arguments: asked, source: :extension, status: :success, result: Legion::JSON.dump(granted)
+        )
+        dispatch(review: true) { |inference| reply(inference: inference, tools: [call], timeline: [event]) }
+      end
+
+      expect(resume.call(2)).to include(max_turns: 2, participants: asked[:participants])
+      [0, 3, '2', nil].each do |invalid|
+        expect { resume.call(invalid) }.to raise_error(Legion::Extensions::Llm::Plexus::DispatchError, /unconfirmed/)
+      end
+    end
+
     it 'attributes the turn to its native runner task without importing privileges or old history' do
       context = {
         task_id: 12, parent_id: 8, master_id: 3, chain_id: 'chain', principal_id: 'original',

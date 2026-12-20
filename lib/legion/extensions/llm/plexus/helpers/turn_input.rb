@@ -24,7 +24,7 @@ module Legion
             TASK_IDS = %i[task_id parent_id master_id relationship_id function_id].freeze
 
             class << self
-              def start(config:, seed:, participants:, mode:, max_turns:, fleet: false, **options)
+              def start(config:, seed:, participants:, mode:, max_turns: config[:max_turns], fleet: false, **options)
                 return { success: false, continue: false, error: { code: :plexus_disabled } } unless config[:enabled] == true
 
                 Legion::Extensions::Llm::Plexus::Helpers::Inputs.validate_fleet!(fleet: fleet)
@@ -100,8 +100,8 @@ module Legion
               def validate!(state:, session:, config:, **)
                 Legion::Extensions::Llm::Plexus::Helpers::Inputs.validate_fleet!(fleet: state[:fleet])
                 ids = state[:turn_task_ids]
-                unless !session.open_ended? && (config[:turn_limit].nil? || session.max_turns <= config[:turn_limit]) &&
-                       ids.is_a?(Array) && ids.length < session.max_turns &&
+                within_budget = session.open_ended? || (config[:turn_limit].nil? || session.max_turns <= config[:turn_limit])
+                unless within_budget && ids.is_a?(Array) && (session.open_ended? || ids.length < session.max_turns) &&
                        ids.uniq.length == ids.length && ids.all? { |id| id.is_a?(Integer) && id.positive? }
                   raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'invalid or exhausted turn input'
                 end
@@ -137,7 +137,8 @@ module Legion
 
               def validate_branch!(state:, session:, config:)
                 cut = state[:fork_after]
-                valid_cut = session.participants.size == 2 && cut.is_a?(Integer) && cut.between?(1, session.max_turns - 1)
+                valid_cut = session.participants.size == 2 && cut.is_a?(Integer) && cut.positive? &&
+                            (session.open_ended? || cut < session.max_turns)
                 if valid_branch?(state: state, session: session, valid_cut: valid_cut)
                   if state[:branch] == 'review'
                     Legion::Extensions::Llm::Plexus::Helpers::Review.validate!(

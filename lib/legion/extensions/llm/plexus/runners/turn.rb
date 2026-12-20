@@ -3,6 +3,7 @@
 require 'legion/context'
 require 'legion/extensions/helpers/lex'
 require 'legion/extensions/definitions'
+require 'legion/extensions/llm/plexus/helpers/completion'
 require 'legion/extensions/llm/plexus/helpers/inputs'
 require 'legion/extensions/llm/plexus/helpers/turn_input'
 require 'legion/extensions/llm/plexus/helpers/exchange'
@@ -69,7 +70,10 @@ module Legion
             private
 
             def finish(state:, session:, plan:, transcript:, receipts:, status:, master_id:, exception: nil, **)
-              if status == :completed && transcript.size < session.max_turns
+              done = Legion::Extensions::Llm::Plexus::Helpers::Completion.all_done?(
+                session: session, transcript: transcript, after: state[:fork_after] || plan.scramble_after
+              )
+              if status == :completed && !done && (session.open_ended? || transcript.size < session.max_turns)
                 Legion::Extensions::Llm::Plexus::Helpers::TurnInput.continuation(
                   state: state, transcript: transcript, receipts: receipts
                 )
@@ -77,6 +81,7 @@ module Legion
                 result = Legion::Extensions::Llm::Plexus::Result.branch(
                   session: session, transcript: transcript, status: status, receipts: receipts, plan: plan, exception: exception
                 )
+                result[:completion] = :all_done if done && result[:success]
                 result = Legion::Extensions::Llm::Plexus::Helpers::Delegation.account(state: state, result: result)
                 result = if state[:branch] == 'review'
                            Legion::Extensions::Llm::Plexus::Helpers::Review.report(

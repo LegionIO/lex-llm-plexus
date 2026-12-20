@@ -174,8 +174,16 @@ returns the failed prefix. A later failure in one branch leaves the other result
 
 ### Let the participants finish
 
-Synchronous `converse`, `compare` and `deathmatch` calls default to
-`max_turns: "until_done"`. Each model signals a final position
+The optional `max_turns` argument is an integer. Omit it to use the configured
+default, which is `0` for both conversations and deathmatches. Set `0` or pass
+`nil` (JSON `null`) to run without a turn cap even when the configured default is finite.
+A positive count includes the opening. A fixed deathmatch needs at least two
+replies so both reviewers can answer.
+
+Send JSON numbers for fixed counts. Hosts with `legion-mcp` 0.9.4 also accept
+a quoted decimal integer at the MCP boundary. Direct Ruby callers pass integers.
+
+In an unlimited run each model signals a final position
 with `[[DONE]]` on the last line. A reply without that marker clears the votes.
 The speakers can finish in disagreement. Every seat must close before the run
 returns `completion: "all_done"`. The transcript retains the markers.
@@ -186,14 +194,14 @@ For example, this call shares four turns, then lets each branch end independentl
 comparison = Legion::Extensions::Llm::Plexus::Runners::Converse.compare(
   seed: 'Which claims about this design survive a comparison with prior work?',
   participants: seats, mode: :adversarial, scramble_after: 4,
-  max_turns: 'until_done', reviewers: [seats.reverse, seats], fleet: false
+  max_turns: 0, reviewers: [seats.reverse, seats], fleet: false
 )
 ```
 
 Closing votes start over at the split. Both branches inherit the opening receipts
 and can initiate their own reviews. The comparison counts the shared work once.
 Open-ended runs can keep using inference until everyone closes or a dispatch fails.
-Use an integer when you need a predictable number of turns. Task chains require an integer.
+The same closing rule applies to synchronous runs and persisted Tasker turns.
 
 ## Shared reviews
 
@@ -261,7 +269,7 @@ Set these conversation controls under `extensions.llm.plexus`.
 | --- | --- |
 | `enabled` | `true` |
 | `task_chains` | `false` |
-| `max_turns` / `deathmatch_turns` | `until_done` |
+| `max_turns` / `deathmatch_turns` | `0` (unlimited) |
 | `temperature` | 0 |
 | `attribution` / `default_mode` | `merged` / `find_a_solution` |
 | `observation_tools` | empty |
@@ -279,8 +287,7 @@ as long as the participants keep working.
 
 ## Optional persisted task chains
 
-Hosts using the 0.4.0 workflow can explicitly set `task_chains: true` and numeric
-`max_turns` and `deathmatch_turns` in their extension settings. That path needs
+Set `task_chains: true` to persist each turn through Tasker. That path needs
 Legion Data, transport, `lex-lex`, Tasker, Conditioner and Transformer, with compatible
 task metadata and result persistence. The integration bundle uses LegionIO
 `ca58b86668d0e8fe65741909727249d2a95d8add` and version 0.4.0 of the three task stages.

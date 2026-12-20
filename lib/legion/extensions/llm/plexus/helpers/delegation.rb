@@ -60,7 +60,7 @@ module Legion
               grant[:request_task_id] = task_id
               grant[:tool] = turn.fetch(:review_tool, Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME)
               job = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
-                question: question, participants: pair, max_turns: turn[:max_turns], config: settings,
+                question: question, participants: pair, max_turns: turn.fetch(:max_turns, settings[:deathmatch_turns]), config: settings,
                 review_context: grant[:review_context], fleet: turn.fetch(:fleet), grant: grant
               )
               job.merge(request_usage: turn.fetch(:usage))

@@ -114,7 +114,8 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
   it 'respects the configured mode, round budget and operator hard limit' do
     seats.each { |seat| inventory.publish(**seat) }
     Legion::Settings.with_overlay(extensions: { llm: { plexus: { default_mode: 'adversarial', max_turns: 3, turn_limit: 4 } } }) do
-      expect(dispatch(max_turns: nil).fetch(:branches)).to contain_exactly(include(turns: 3, mode: 'adversarial'))
+      args.delete(:max_turns)
+      expect(dispatch.fetch(:branches)).to contain_exactly(include(turns: 3, mode: 'adversarial'))
       expect { described_class.converse(**args, max_turns: 5) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
     end
     expect(inventory.calls.size).to eq(3)

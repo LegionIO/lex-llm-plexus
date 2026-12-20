@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/llm/plexus/errors'
-require 'legion/extensions/llm/plexus/helpers/completion'
 
 module Legion
   module Extensions
@@ -41,14 +40,13 @@ module Legion
               description: 'Optional reviewer pair or ordered list of pairs. Open-ended runs reuse the pairs in order for narrower questions.',
               oneOf:       [PAIR, { type: 'array', minItems: 1, items: PAIR }]
             }.freeze
-            UNTIL_DONE = { type: 'string', enum: [Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE] }.freeze
             OPENING = {
               review_context: REVIEW_CONTEXT,
               seed:           { type: 'string', minLength: 1, description: 'The task that every participant receives.' },
               mode:           { type: 'string', enum: %w[find_a_solution adversarial agreement], description: 'Shared discussion stance.' },
-              max_turns:      { oneOf:       [{ type: 'integer', minimum: 1 }, UNTIL_DONE],
-                                description: 'Set an integer for a fixed number of replies including the opening. Synchronous runs default ' \
-                                             'to until_done, which lets each seat decide when to close.' },
+              max_turns:      { type: %w[integer null], minimum: 0,
+                                description: 'Total replies including the opening. The default is unlimited unless configured. ' \
+                                             'Use 0 or null for no turn limit. Each participant then decides when to close.' },
               scramble_after: { type: 'integer', minimum: 1, description: 'Swap the opening authors after this many replies. Requires two seats.' },
               fleet:          FLEET
             }.freeze
@@ -72,8 +70,9 @@ module Legion
             }.freeze
             DEATHMATCH = {
               question: QUESTION, participants: PAIR, reviewers: REVIEWERS, review_context: REVIEW_CONTEXT, fleet: FLEET,
-              max_turns: { oneOf:       [{ type: 'integer', minimum: 2 }, UNTIL_DONE],
-                           description: 'Total reviewer replies across both seats, or until_done to let both reviewers close.' }
+              max_turns: { type: %w[integer null], minimum: 0, not: { const: 1 },
+                           description: 'Count both reviewers. Use at least 2 for a fixed count or 0 or null for no turn limit. ' \
+                                        'The default is unlimited unless configured.' }
             }.freeze
 
             def self.schema(properties:, required:, **)

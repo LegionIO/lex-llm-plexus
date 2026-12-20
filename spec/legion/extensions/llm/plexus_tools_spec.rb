@@ -171,6 +171,31 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
     expect(inventory.calls.length).to eq(2)
   end
 
+  it 'accepts an explicit JSON null as unlimited and rejects the former string sentinel before dispatch' do
+    seats.each do |seat|
+      inventory.publish(**seat) do |model:, **|
+        raise 'unexpected extra turn' if inventory.calls.length > 2
+
+        answer(model: model, text: "Decision: yes\nEvidence: The timer expired.\n[[DONE]]")
+      end
+    end
+    name = 'legion-llm_plexus-converse-converse'
+    entry = Legion::Tools::Registry.for_extension('lex-llm-plexus').find { |tool| tool.tool_name == name }
+    adapter = Legion::MCP::ToolAdapter.from_legion_tool(entry)
+    server = MCP::Server.new(name: 'legion', version: Legion::MCP::VERSION, tools: [adapter])
+    invoke = lambda do |count|
+      params = { name: name, arguments: { seed: seed, participants: seats, max_turns: count } }
+      request = { jsonrpc: '2.0', id: 'turns', method: 'tools/call', params: params }
+      Legion::JSON.load(server.handle_json(Legion::JSON.dump(request))).fetch(:result)
+    end
+
+    expect(invoke.call('until_done')[:isError]).to be(true)
+    expect(inventory.calls).to be_empty
+    body = invoke.call(nil)
+    expect(body[:isError]).to be(false)
+    expect(Legion::JSON.load(body.fetch(:content).first.fetch(:text))).to include(success: true, completion: 'all_done', turns: 2)
+  end
+
   it 'keeps server tool calls synchronous with Tasker enabled' do
     publish_seats
     tools = Legion::Tools::Registry.for_extension('lex-llm-plexus').map { |tool| Legion::MCP::ToolAdapter.from_legion_tool(tool) }

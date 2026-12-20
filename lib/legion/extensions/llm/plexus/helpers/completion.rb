@@ -8,7 +8,6 @@ module Legion
           # A close is a vote by the current speaker. Any substantive continuation
           # without the marker reopens the discussion, including after a role swap.
           module Completion
-            UNTIL_DONE = 'until_done'
             MARKER = '[[DONE]]'
             INSTRUCTIONS = <<~TEXT.strip.freeze
               Pursue the strongest remaining objection. Check supplied evidence before looking elsewhere.
@@ -25,7 +24,19 @@ module Legion
             TEXT
 
             def self.open?(turns:, **)
-              [UNTIL_DONE, :until_done].include?(turns)
+              turns.nil? || turns.eql?(0)
+            end
+
+            # Speakers take turns in order. Only the last full round since the
+            # split counts, so a new objection clears earlier votes on replay too.
+            def self.all_done?(session:, transcript:, after: nil, **)
+              return false unless session.open_ended?
+
+              count = session.participants.size
+              return false if transcript.size - (after || 0) < count
+
+              votes = transcript.last_turns(count: count)
+              votes.map { |turn| turn[:producer] }.uniq.size == count && votes.all? { |turn| vote?(text: turn[:content]) }
             end
 
             def self.vote?(text:, **)

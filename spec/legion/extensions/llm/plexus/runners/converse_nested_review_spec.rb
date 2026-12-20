@@ -107,10 +107,10 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     end
   end
 
-  [2, 'until_done'].each do |turns|
+  [2, 0].each do |turns|
     it "uses the outer review policy for max_turns=#{turns} even when each review ends by vote" do
       publish_tree(close: true)
-      settings = { task_chains: false, deathmatch_turns: 'until_done' }
+      settings = { task_chains: false, deathmatch_turns: 0 }
       result = Legion::Settings.with_overlay(extensions: { llm: { plexus: settings } }) do
         described_class.compare(seed: task, participants: seats, max_turns: turns, scramble_after: 1, reviewers: reviewers)
       end
@@ -120,7 +120,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
       expect(opening[:reviews]).to contain_exactly(include(depth: 2, completion: :all_done))
       leaves = inventory.calls.select { |call| call[:model].start_with?('leaf-') }
       expect(leaves).not_to be_empty
-      expect(leaves.map { |call| call[:tools].key?(review_tool.to_sym) }.uniq).to eq([turns == 'until_done'])
+      expect(leaves.map { |call| call[:tools].key?(review_tool.to_sym) }.uniq).to eq([turns.zero?])
     end
   end
 

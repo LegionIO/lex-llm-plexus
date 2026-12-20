@@ -15,10 +15,11 @@ module Legion
             POSITION = /(?:\A|\n)Decision: (yes|no|unresolved)\r?\nEvidence: ([^\r\n]+)(?:\r?\n)?\z/
             UNRESOLVED = { decision: :unresolved, evidence: nil }.freeze
 
-            def self.start(question:, participants:, max_turns:, config:, reviewers: nil, fleet: false, grant: nil, review_context: nil, **)
+            def self.start(question:, participants:, config:, max_turns: config[:deathmatch_turns], reviewers: nil, fleet: false, grant: nil,
+                           review_context: nil, **)
               return { success: false, continue: false, error: { code: :plexus_disabled } } unless config[:enabled] == true
 
-              turns = max_turns.nil? ? config[:deathmatch_turns] : max_turns
+              turns = max_turns.nil? ? 0 : max_turns
               limit = config[:deathmatch_evidence_chars]
               validate!(participants: participants, turns: turns, limit: limit, config: config)
               checked = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: question, field: :question)

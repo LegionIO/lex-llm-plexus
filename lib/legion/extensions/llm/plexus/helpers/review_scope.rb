@@ -66,7 +66,7 @@ module Legion
               !@grant[:automatic] && available?
             end
 
-            def review!(question:, fleet:, participants: nil, max_turns: nil, reviewers: nil, review_context: nil, **)
+            def review!(question:, fleet:, participants: nil, max_turns: settings[:deathmatch_turns], reviewers: nil, review_context: nil, **)
               digest = Digest::SHA256.hexdigest(question.strip)
               if !available? || @grant[:origin] == digest || @grant[:trail].include?(digest)
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review unavailable or repeated question'
@@ -74,7 +74,7 @@ module Legion
 
               seats = pair(question: question, fleet: fleet, participants: participants)
               child = child_plan(digest: digest, reviewers: reviewers, review_context: review_context)
-              max_turns = Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE if @open_ended && participants.nil?
+              max_turns = 0 if @open_ended && participants.nil?
               report = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
                 question: question, participants: seats, max_turns: max_turns, config: settings.merge(task_chains: false),
                 fleet: fleet, grant: child, review_context: child[:review_context]

@@ -37,7 +37,7 @@ module Legion
                                    properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::HISTORY, required: %w[run_id terminal_id]
                                  )
 
-            def converse(seed:, participants:, mode: nil, max_turns: nil, scramble_after: nil,
+            def converse(seed:, participants:, mode: nil, max_turns: settings[:max_turns], scramble_after: nil,
                          attribution: nil, substitutions: [], reviewers: nil, review_context: nil, fleet: false, server_context: nil, **)
               Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
                 config: Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.entry_config(config: settings, server_context: server_context),
@@ -62,7 +62,7 @@ module Legion
               { success: false, error: { code: :history_unavailable } }
             end
 
-            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: nil, reviewers: nil, review_context: nil, fleet: false,
+            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: settings[:max_turns], reviewers: nil, review_context: nil, fleet: false,
                         server_context: nil, **)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'comparison needs a scramble boundary' unless scramble_after.is_a?(Integer)
 

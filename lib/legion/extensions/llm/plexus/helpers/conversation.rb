@@ -24,7 +24,7 @@ module Legion
               @plan = plan
               @fleet = fleet
               @scope = Legion::Extensions::Llm::Plexus::Helpers::ReviewScope.new(grant: grant, open_ended: session.open_ended?) if grant
-              @votes = {}
+              @vote_boundary = prefix ? prefix.fetch(:turns) : plan.scramble_after
               @transcript = Legion::Extensions::Llm::Plexus::Transcript.from_turns(
                 seed: session.seed, turns: prefix ? prefix.fetch(:transcript) : []
               )
@@ -40,11 +40,10 @@ module Legion
               Legion::Context.with_session(context) do
                 while pending?(limit: limit)
                   @scope&.turn = @transcript.size + 1
-                  reply = Legion::Extensions::Llm::Plexus::Helpers::Exchange.play!(
+                  Legion::Extensions::Llm::Plexus::Helpers::Exchange.play!(
                     session: @session, plan: @plan, transcript: @transcript, receipts: @receipts,
                     fleet: @fleet, review: @scope&.requested_pair? == true
                   )
-                  record_vote!(text: reply.fetch(:content)) if @session.open_ended?
                 end
               end
               result(status: :completed)
@@ -76,21 +75,15 @@ module Legion
             private
 
             def pending?(limit:)
-              return @transcript.size < limit if limit.is_a?(Integer)
+              return @transcript.size < limit if limit.positive?
 
-              @votes.size < @session.participants.size
+              !all_done?
             end
 
-            def record_vote!(text:)
-              return if @plan.scramble_after && @transcript.size <= @plan.scramble_after
-
-              vote = Legion::Extensions::Llm::Plexus::Helpers::Completion.vote?(text: text)
-              if vote
-                @votes[@transcript.last_producer] = true
-              else
-                @votes.clear
-              end
-              log.debug { "[llm][plexus] action=vote session=#{@session.id} turn=#{@transcript.size} done=#{vote} votes=#{@votes.size}" }
+            def all_done?
+              Legion::Extensions::Llm::Plexus::Helpers::Completion.all_done?(
+                session: @session, transcript: @transcript, after: @vote_boundary
+              )
             end
 
             def branch(prefix:, name:, cut:)
@@ -107,7 +100,7 @@ module Legion
                 session: @session, transcript: @transcript, status: status, receipts: @receipts, plan: @plan, exception: exception
               ).merge(run_id: @session.id, fleet: @fleet)
               result[:answer] = result[:transcript].last.fetch(:content) if result[:success]
-              result[:completion] = :all_done if result[:success] && @votes.size == @session.participants.size
+              result[:completion] = :all_done if result[:success] && all_done?
               if result[:completion]
                 final = Legion::Extensions::Llm::Plexus::Helpers::Completion.without_vote(text: result[:answer])
                 result[:answer] = final unless final.empty?

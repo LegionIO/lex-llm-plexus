@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.1] - 2026-12-19
+
+- Make `max_turns` an optional integer on conversations, comparisons and
+  deathmatches. The default is zero. Pass zero or `nil` (JSON `null`) for unlimited
+  replies, or a positive integer for a fixed run. Replace any configured
+  `"until_done"` values in `max_turns` and `deathmatch_turns` with `0`.
+- Use the same closing votes for synchronous and persisted Tasker runs.
+  Each comparison branch starts voting after the shared opening.
+- Carry the turn count accepted by the MCP runner into nested Tasker reviews
+  so a quoted integer cannot reappear when a child resumes.
+
 ## [0.9.0] - 2026-12-19
 
 - Register Plexus runners through LegionIO tool discovery, including the A2A

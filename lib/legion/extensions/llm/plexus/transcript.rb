@@ -59,6 +59,10 @@ module Legion
             @turns.size
           end
 
+          def last_turns(count:, **)
+            @turns.last(count).freeze
+          end
+
           def last_producer
             @turns.last&.fetch(:producer)
           end

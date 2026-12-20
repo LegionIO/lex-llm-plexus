@@ -2,6 +2,7 @@
 
 require 'digest'
 require 'legion/extensions/helpers/lex'
+require 'legion/extensions/llm/plexus/helpers/completion'
 require 'legion/extensions/llm/plexus/helpers/dispatcher'
 require 'legion/extensions/llm/plexus/helpers/perspective'
 
@@ -37,6 +38,12 @@ module Legion
                 turn = turn.merge(observations: [reading, *turn[:observations]])
               end
               transcript.append!(producer: speaker.id, **turn.slice(:content, :usage, :observations))
+              if session.open_ended?
+                log.debug do
+                  vote = Legion::Extensions::Llm::Plexus::Helpers::Completion.vote?(text: turn[:content])
+                  "[llm][plexus] action=vote session=#{session.id} turn=#{transcript.size} seat=#{speaker.id} done=#{vote}"
+                end
+              end
               receipt = plan.receipt(index: index, turn: turn, digest: digest)
               receipts << (task_id ? receipt.merge(task_id: task_id).freeze : receipt)
               turn

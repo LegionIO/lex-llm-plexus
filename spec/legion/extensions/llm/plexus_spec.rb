@@ -33,6 +33,6 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
   end
 
   it 'enables synchronous runs by default' do
-    expect(described_class.default_settings).to include(enabled: true, task_chains: false)
+    expect(described_class.default_settings).to include(enabled: true, task_chains: false, max_turns: 0, deathmatch_turns: 0)
   end
 end

@@ -48,7 +48,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Session do
 
     it 'rejects missing fields and invalid values without generating another session id' do
       payload = session.to_h
-      [nil, payload.except(:id), payload.merge(id: nil), payload.merge(max_turns: 0),
+      [nil, payload.except(:id), payload.merge(id: nil), payload.merge(max_turns: -1),
        payload.merge(participants: [participants.first, participants.first])].each do |bad|
         expect { described_class.from_h(value: bad) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
       end
@@ -145,8 +145,16 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Session do
       end
     end
 
-    it 'rejects non-positive and non-integer budgets' do
-      [nil, false, 0, -1, 2.0, '4'].each do |value|
+    it 'stores an omitted, nil or zero budget as zero and restores it without a cap' do
+      [{}, { max_turns: nil }, { max_turns: 0 }].each do |input|
+        session = described_class.build(**options.except(:max_turns), **input)
+        expect(session.max_turns).to eq(0)
+        expect(described_class.from_h(value: session.to_h)).to be_open_ended
+      end
+    end
+
+    it 'rejects negative counts and non-integer budgets' do
+      [false, -1, 0.0, 2.0, '4', 'until_done', :until_done].each do |value|
         expect { described_class.build(**options, max_turns: value) }
           .to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError, /max_turns/)
       end

@@ -53,7 +53,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
   it 'rejects invalid seats and interventions before publishing any state' do
     [{ participants: [] }, { participants: [participants.first, participants.first] },
      { review_context: false }, { reviewers: participants, review_context: ' ' },
-     { max_turns: 0 }, { scramble_after: 0 }, { scramble_after: 10 },
+     { max_turns: -1 }, { max_turns: 'until_done' }, { scramble_after: 0 }, { scramble_after: 10 },
      { mode: 'made_up' }, { substitutions: [{ turn: 1, provider: 'missing' }] }].each do |entry|
       expect { start(**entry) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
     end

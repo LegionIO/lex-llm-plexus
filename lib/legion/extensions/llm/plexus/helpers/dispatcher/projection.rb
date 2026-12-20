@@ -65,7 +65,7 @@ module Legion
                   intent = review_acknowledgment(requested: requested, result: call.result)
                   return intent unless explicit
 
-                  intent.merge(requested.slice(:participants, :max_turns, :reviewers, :review_context), review_tool: call.name)
+                  intent.merge(requested.slice(:participants, :reviewers, :review_context), review_tool: call.name)
                 end
 
                 def review_arguments(arguments:, explicit:)
@@ -86,7 +86,15 @@ module Legion
                     raise Legion::Extensions::Llm::Plexus::DispatchError, 'unconfirmed review request'
                   end
 
-                  accepted.slice(:question, :fleet)
+                  return accepted.slice(:question, :fleet) unless requested.key?(:participants)
+
+                  turns = accepted[:max_turns]
+                  supplied = requested.fetch(:max_turns, turns)
+                  unless turns.is_a?(Integer) && (supplied.nil? ? turns.zero? : supplied.to_s == turns.to_s)
+                    raise Legion::Extensions::Llm::Plexus::DispatchError, 'unconfirmed deathmatch turn count'
+                  end
+
+                  accepted.slice(:question, :fleet, :max_turns)
                 rescue Legion::JSON::ParseError => e
                   raise Legion::Extensions::Llm::Plexus::DispatchError, 'invalid review acknowledgment', cause: e
                 end

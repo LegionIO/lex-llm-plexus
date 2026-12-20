@@ -149,7 +149,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
     expect(inventory.calls.size).to eq(2)
   end
 
-  it 'rejects malformed inputs and open-ended task chains before the first provider call' do
+  it 'rejects malformed inputs and non-integer turn counts before the first provider call' do
     [{ question: ' ' }, { question: nil }, { participants: seats.take(1) }, { participants: seats + [seats.first.merge(id: :third)] },
      { max_turns: 1 }, { max_turns: '2' }, { max_turns: 'until_done' }].each do |invalid|
       expect { review(**invalid) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)

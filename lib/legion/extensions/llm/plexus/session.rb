@@ -14,20 +14,15 @@ module Legion
         # A validated snapshot of the task, participants in speaking order, and turn budget.
         Session = ::Data.define(:id, :participants, :mode, :seed, :max_turns, :metadata) do
           # Capture the same settings for every turn and for both arms of a fork.
-          def self.for_run(seed:, participants:, mode:, max_turns:, config:, **)
+          def self.for_run(seed:, participants:, mode:, config:, max_turns: config[:max_turns], **)
             validate_controls!(config: config)
             limit = config[:turn_limit]
-            turns = max_turns.nil? ? config[:max_turns] : max_turns
-            if Legion::Extensions::Llm::Plexus::Helpers::Completion.open?(turns: turns)
-              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'until_done requires synchronous execution' if config[:task_chains] == true
-
-              turns = Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE
-            elsif !turns.is_a?(Integer) || !turns.positive? || !(limit.nil? || (limit.is_a?(Integer) && turns <= limit))
+            mode = config[:default_mode] if mode.nil?
+            session = build(seed: seed, participants: participants, mode: mode, max_turns: max_turns)
+            unless session.open_ended? || limit.nil? || (limit.is_a?(Integer) && session.max_turns <= limit)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'max_turns must be within the turn limit'
             end
 
-            mode = config[:default_mode] if mode.nil?
-            session = build(seed: seed, participants: participants, mode: mode, max_turns: turns)
             baseline = Legion::Extensions::Llm::Plexus::Helpers::Modes.baseline_for(
               mode: session.mode, seed: session.seed, instructions: config[:modes]
             )
@@ -47,7 +42,7 @@ module Legion
             raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'expected a finite nonnegative temperature'
           end
 
-          def self.build(seed:, participants:, mode:, max_turns:, id: nil, metadata: {}, **)
+          def self.build(seed:, participants:, mode:, max_turns: nil, id: nil, metadata: {}, **)
             new(id: id.nil? ? SecureRandom.uuid : id, participants: participants, mode: mode,
                 seed: seed, max_turns: max_turns, metadata: metadata)
           end
@@ -59,7 +54,7 @@ module Legion
           end
 
           def open_ended?
-            max_turns == Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE
+            max_turns.zero?
           end
 
           def self.from_h(value:, **)
@@ -71,8 +66,9 @@ module Legion
           end
 
           def initialize(id:, participants:, mode:, seed:, max_turns:, metadata:, **)
-            unless (max_turns.is_a?(Integer) && max_turns.positive?) || max_turns == Legion::Extensions::Llm::Plexus::Helpers::Completion::UNTIL_DONE
-              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'max_turns must be a positive integer or until_done'
+            max_turns = 0 if max_turns.nil?
+            unless max_turns.is_a?(Integer) && max_turns >= 0
+              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'max_turns must be a nonnegative integer'
             end
 
             selected_mode = Legion::Extensions::Llm::Plexus::Helpers::Modes::MODES.find do |name|

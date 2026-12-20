@@ -52,12 +52,13 @@ module Legion
               else
                 pair = Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.review_pair(question: text, fleet: fleet)
                 Legion::Extensions::Llm::Plexus::Helpers::Review.start(
-                  question: text, participants: pair, max_turns: nil, config: settings.merge(task_chains: false), fleet: fleet
+                  question: text, participants: pair, config: settings.merge(task_chains: false), fleet: fleet
                 )
               end
             end
 
-            def deathmatch(question:, participants:, max_turns: nil, reviewers: nil, review_context: nil, fleet: false, server_context: nil, **)
+            def deathmatch(question:, participants:, max_turns: settings[:deathmatch_turns], reviewers: nil, review_context: nil, fleet: false,
+                           server_context: nil, **)
               return { success: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
 
               scope = Legion::Context.current_session&.metadata&.[](:plexus_review)
@@ -67,7 +68,9 @@ module Legion
                 scope.review!(question: text, participants: participants, max_turns: max_turns,
                               reviewers: reviewers, review_context: review_context, fleet: fleet)
               when :tasker, :exhausted
-                request(question: question, fleet: fleet)
+                # Tasker resumes from the provider's original arguments and the
+                # tool receipt. Carry the count MCP actually passed to the runner.
+                request(question: question, fleet: fleet).merge(max_turns: max_turns.nil? ? 0 : max_turns)
               else
                 Legion::Extensions::Llm::Plexus::Helpers::Review.start(
                   config: Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.entry_config(config: settings, server_context: server_context),
