@@ -124,6 +124,24 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     end
   end
 
+  it 'preserves an open-ended parent across nested Tasker reviews with a finite host default' do
+    publish_tree(close: true)
+    args = { seed: task, participants: seats, max_turns: 0, reviewers: reviewers }
+    settings = { task_chains: true, deathmatch_turns: 4, review_depth: 3 }
+    report = Legion::Settings.with_overlay(extensions: { llm: { plexus: settings } }) do
+      PlexusTaskPipeline.open { |host| host.run(runner: :converse, function: :converse, args: args) }
+    end
+
+    outer = report[:branches].fetch(0)
+    expect(outer).to include(success: true, completion: 'all_done', turns: 2)
+    middle = outer[:reviews].fetch(0)
+    expect(middle).to include(depth: 1, completion: 'all_done', turns: 2)
+    expect(middle[:reviews]).to contain_exactly(include(depth: 2, completion: 'all_done', turns: 2))
+    leaves = inventory.calls.select { |call| call[:model].start_with?('leaf-') }
+    expect(leaves.length).to eq(2)
+    expect(leaves).to all(satisfy { |call| call[:tools].key?(review_tool.to_sym) })
+  end
+
   it 'shares an incomplete review status without publishing unaccepted text' do
     seats.each_with_index do |seat, index|
       inventory.publish(**seat, tools: true) do |model:, messages:, **|

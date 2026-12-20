@@ -37,7 +37,7 @@ module Legion
                                    properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::HISTORY, required: %w[run_id terminal_id]
                                  )
 
-            def converse(seed:, participants:, mode: nil, max_turns: settings[:max_turns], scramble_after: nil,
+            def converse(seed: nil, participants: nil, mode: nil, max_turns: settings[:max_turns], scramble_after: nil,
                          attribution: nil, substitutions: [], reviewers: nil, review_context: nil, fleet: false, server_context: nil, **)
               Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
                 config: Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.entry_config(config: settings, server_context: server_context),
@@ -45,10 +45,12 @@ module Legion
                 scramble_after: scramble_after, attribution: attribution, substitutions: substitutions,
                 reviewers: reviewers, review_context: review_context, fleet: fleet
               )
+            rescue Legion::Extensions::Llm::Plexus::InvalidSessionError => e
+              Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.invalid_session(error: e, runner: self, function: __method__, server_context: server_context)
             end
 
             # Reading a terminal branch is an ordinary runner with no outgoing relationship.
-            def history(run_id:, terminal_id:, offset: 0, limit: nil, **)
+            def history(run_id: nil, terminal_id: nil, offset: 0, limit: nil, **)
               return { success: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
               return { success: false, error: { code: :task_chains_disabled } } unless settings[:task_chains] == true
 
@@ -62,8 +64,8 @@ module Legion
               { success: false, error: { code: :history_unavailable } }
             end
 
-            def compare(seed:, participants:, scramble_after:, mode: nil, max_turns: settings[:max_turns], reviewers: nil, review_context: nil, fleet: false,
-                        server_context: nil, **)
+            def compare(seed: nil, participants: nil, scramble_after: nil, mode: nil, max_turns: settings[:max_turns],
+                        reviewers: nil, review_context: nil, fleet: false, server_context: nil, **)
               raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'comparison needs a scramble boundary' unless scramble_after.is_a?(Integer)
 
               Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
@@ -71,6 +73,8 @@ module Legion
                 seed: seed, participants: participants, mode: mode, max_turns: max_turns,
                 fork_after: scramble_after, reviewers: reviewers, review_context: review_context, fleet: fleet
               )
+            rescue Legion::Extensions::Llm::Plexus::InvalidSessionError => e
+              Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.invalid_session(error: e, runner: self, function: __method__, server_context: server_context)
             end
           end
         end

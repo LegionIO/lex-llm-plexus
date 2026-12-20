@@ -121,6 +121,16 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     expect(inventory.calls.size).to eq(3)
   end
 
+  it 'fails invalid submissions through ingress before starting a turn or publishing a continuation' do
+    [{ max_turns: -1 }, { max_turns: 'until_done' }, { fleet: 'false' }, { participants: [seats.first, seats.first] }].each do |bad|
+      report = dispatch(**bad)
+      expect(report[:root]).to include(success: false, status: 'task.failed')
+      expect(report[:root][:result]).to include(continue: false, error: include(code: :invalid_session, message: a_kind_of(String)))
+      expect(report[:tasks].size).to eq(1)
+    end
+    expect(inventory.calls).to be_empty
+  end
+
   it 'rejects invalid interventions before producing a continuation' do
     replacement = { turn: 3, model: 'guest', provider: :guest }
     [

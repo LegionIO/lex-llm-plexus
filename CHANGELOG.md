@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.2] - 2026-12-19
+
+- Return a failed Legion task with an `invalid_session` error for invalid
+  conversation and deathmatch arguments. Keep direct Ruby and MCP validation
+  exceptions separate from the task that invoked the model.
+- Keep open-ended reviews and reviewer rotation consistent when Tasker
+  resumes nested requests. Respect the remaining review depth and explicit
+  deathmatch counts.
+
 ## [0.9.1] - 2026-12-19
 
 - Make `max_turns` an optional integer on conversations, comparisons and

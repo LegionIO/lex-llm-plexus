@@ -36,7 +36,7 @@ module Legion
                                    required:   %w[question]
                                  )
 
-            def request(question:, fleet: false, **)
+            def request(question: nil, fleet: false, server_context: nil, **)
               return { success: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
 
               Legion::Extensions::Llm::Plexus::Helpers::Inputs.validate_fleet!(fleet: fleet)
@@ -55,19 +55,26 @@ module Legion
                   question: text, participants: pair, config: settings.merge(task_chains: false), fleet: fleet
                 )
               end
+            rescue Legion::Extensions::Llm::Plexus::InvalidSessionError => e
+              Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.invalid_session(error: e, runner: self, function: __method__, server_context: server_context)
             end
 
-            def deathmatch(question:, participants:, max_turns: settings[:deathmatch_turns], reviewers: nil, review_context: nil, fleet: false,
+            def deathmatch(question: nil, participants: nil, max_turns: settings[:deathmatch_turns], reviewers: nil, review_context: nil, fleet: false,
                            server_context: nil, **)
               return { success: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
 
               scope = Legion::Context.current_session&.metadata&.[](:plexus_review)
               case scope
               when Legion::Extensions::Llm::Plexus::Helpers::ReviewScope
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'deathmatch requires explicit participants' if participants.nil?
+
                 text = Legion::Extensions::Llm::Plexus::Helpers::Snapshot.text(value: question, field: :question)
                 scope.review!(question: text, participants: participants, max_turns: max_turns,
                               reviewers: reviewers, review_context: review_context, fleet: fleet)
               when :tasker, :exhausted
+                Legion::Extensions::Llm::Plexus::Helpers::Review.validate!(
+                  participants: participants, turns: max_turns, limit: settings[:deathmatch_evidence_chars], config: settings
+                )
                 # Tasker resumes from the provider's original arguments and the
                 # tool receipt. Carry the count MCP actually passed to the runner.
                 request(question: question, fleet: fleet).merge(max_turns: max_turns.nil? ? 0 : max_turns)
@@ -78,6 +85,8 @@ module Legion
                   reviewers: reviewers, review_context: review_context, fleet: fleet
                 )
               end
+            rescue Legion::Extensions::Llm::Plexus::InvalidSessionError => e
+              Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.invalid_session(error: e, runner: self, function: __method__, server_context: server_context)
             end
           end
         end

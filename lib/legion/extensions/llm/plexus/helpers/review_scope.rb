@@ -66,7 +66,11 @@ module Legion
               !@grant[:automatic] && available?
             end
 
-            def review!(question:, fleet:, participants: nil, max_turns: settings[:deathmatch_turns], reviewers: nil, review_context: nil, **)
+            def default_turns
+              @open_ended ? 0 : settings[:deathmatch_turns]
+            end
+
+            def review!(question:, fleet:, participants: nil, max_turns: default_turns, reviewers: nil, review_context: nil, **)
               digest = Digest::SHA256.hexdigest(question.strip)
               if !available? || @grant[:origin] == digest || @grant[:trail].include?(digest)
                 raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'review unavailable or repeated question'
@@ -74,7 +78,6 @@ module Legion
 
               seats = pair(question: question, fleet: fleet, participants: participants)
               child = child_plan(digest: digest, reviewers: reviewers, review_context: review_context)
-              max_turns = 0 if @open_ended && participants.nil?
               report = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
                 question: question, participants: seats, max_turns: max_turns, config: settings.merge(task_chains: false),
                 fleet: fleet, grant: child, review_context: child[:review_context]
@@ -115,9 +118,11 @@ module Legion
               return @grant[:pairs].drop(1) unless @rotate_pairs
 
               depth = settings[:review_depth]
-              return [] if depth && @grant[:trail].length + 1 >= depth
+              pairs = @grant[:pairs].rotate
+              return pairs unless depth
 
-              @grant[:pairs].rotate
+              # Only carry pairs that can still be reached from this child.
+              pairs.take([depth - @grant[:trail].size - 1, 0].max)
             end
           end
         end

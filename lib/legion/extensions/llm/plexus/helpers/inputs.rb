@@ -47,7 +47,9 @@ module Legion
               max_turns:      { type: %w[integer null], minimum: 0,
                                 description: 'Total replies including the opening. The default is unlimited unless configured. ' \
                                              'Use 0 or null for no turn limit. Each participant then decides when to close.' },
-              scramble_after: { type: 'integer', minimum: 1, description: 'Swap the opening authors after this many replies. Requires two seats.' },
+              scramble_after: { type: 'integer', minimum: 1,
+                                description: 'Swap the two opening authors after this many replies. ' \
+                                             'Use a positive number below max_turns when the turn count is fixed.' },
               fleet:          FLEET
             }.freeze
             SUBSTITUTION = {

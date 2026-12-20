@@ -111,7 +111,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
       expect(result).to include(turns: 2, outcome: 'unresolved')
       expect(result[:positions].first).to eq(decision: 'no', evidence: 'Test')
       expect(result[:positions].last).to eq(decision: 'unresolved', evidence: nil)
-      expect { review(max_turns: 4) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
+      expect(review(max_turns: 4).dig(:root, :result)).to include(success: false, continue: false, error: include(code: :invalid_session))
     end
   end
 
@@ -149,10 +149,23 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Deathmatch do
     expect(inventory.calls.size).to eq(2)
   end
 
+  it 'rejects an invalid review before acknowledging a Tasker handoff' do
+    context = Legion::Context::SessionContext.new(session_id: 'outer', metadata: { plexus_review: :tasker })
+    Legion::Context.with_session(context) do
+      expect do
+        described_class.deathmatch(question: question, participants: seats, max_turns: 1)
+      end.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError, /turn budget/)
+    end
+    expect(inventory.calls).to be_empty
+  end
+
   it 'rejects malformed inputs and non-integer turn counts before the first provider call' do
     [{ question: ' ' }, { question: nil }, { participants: seats.take(1) }, { participants: seats + [seats.first.merge(id: :third)] },
      { max_turns: 1 }, { max_turns: '2' }, { max_turns: 'until_done' }].each do |invalid|
-      expect { review(**invalid) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
+      report = review(**invalid)
+      expect(report[:root]).to include(success: false, status: 'task.failed')
+      expect(report.dig(:root, :result)).to include(continue: false, error: include(code: :invalid_session))
+      expect(report[:tasks].size).to eq(1)
     end
     expect(inventory.calls).to be_empty
   end

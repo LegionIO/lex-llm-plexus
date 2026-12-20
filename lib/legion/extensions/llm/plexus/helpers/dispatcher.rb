@@ -91,12 +91,21 @@ module Legion
               # Tools return their answer to the requesting chat. Only an entry
               # delivered through Tasker has a relationship to drive a continuation.
               def entry_config(config:, server_context: nil, **)
-                return config unless config[:task_chains] == true
-
-                native = ::Thread.current[:legion_current_tool_name].to_s.start_with?('legion-llm_plexus-')
-                return config unless native || server_context.is_a?(::MCP::ServerContext)
+                return config unless config[:task_chains] == true && tool_call?(server_context: server_context)
 
                 config.merge(task_chains: false)
+              end
+
+              # Only the active runner owns the task outcome. A nested tool can
+              # invoke the same function and must still report its own MCP error.
+              def invalid_session(error:, runner:, function:, server_context: nil, **)
+                raise error if tool_call?(server_context: server_context)
+
+                context = Legion::Context.current_task_context.to_h
+                raise error unless context[:runner_class].to_s == runner.to_s && context[:function].to_s == function.to_s
+
+                handle_exception(error, level: :warn, operation: :plexus_input, function: function)
+                { success: false, continue: false, status: :error, error: { code: :invalid_session, message: error.message } }
               end
 
               # An ordinary chat has no preassigned reviewers. Let the same router
@@ -134,6 +143,10 @@ module Legion
               end
 
               private
+
+              def tool_call?(server_context:)
+                server_context.is_a?(::MCP::ServerContext) || ::Thread.current[:legion_current_tool_name].to_s.start_with?('legion-llm_plexus-')
+              end
 
               def task_review?(review:)
                 scope = Legion::Context.current_session&.metadata&.[](:plexus_review)

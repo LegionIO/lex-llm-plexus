@@ -28,7 +28,7 @@ module Legion
                                    required:   %w[plexus]
                                  )
 
-            def advance(plexus:, **)
+            def advance(plexus: nil, **)
               return { success: false, continue: false, error: { code: :plexus_disabled } } unless settings[:enabled] == true
 
               return { success: false, continue: false, error: { code: :task_chains_disabled } } unless settings[:task_chains] == true

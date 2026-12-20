@@ -33,6 +33,26 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     end
   end
 
+  it 'reports invalid input to the active runner and preserves exceptions outside its task' do
+    context = { runner_class: described_class.name, function: 'compare' }
+    Legion::Context.with_task_context(context) do
+      result = described_class.compare(seed: seed, participants: participants, max_turns: 1, scramble_after: 1)
+      expect(result).to include(success: false, continue: false, error: include(code: :invalid_session, message: /scramble_after/))
+      expect(described_class.compare(seed: seed, participants: participants)).to include(error: include(code: :invalid_session))
+      expect { start(max_turns: -1) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError)
+    end
+  end
+
+  it 'does not claim invalid native tool calls as successful task results' do
+    previous = Thread.current[:legion_current_tool_name]
+    Thread.current[:legion_current_tool_name] = 'legion-llm_plexus-converse-converse'
+    Legion::Context.with_task_context(runner_class: described_class.name, function: :converse) do
+      expect { start(max_turns: -1) }.to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError, /max_turns/)
+    end
+  ensure
+    Thread.current[:legion_current_tool_name] = previous
+  end
+
   it 'never forwards task metadata or arbitrary tool and executor arguments as conversation state' do
     result = start(task_id: 100, tools: ['shell'], executor_runner: 'foreign', caller: { roles: [:admin] })
     expect(Legion::JSON.dump(result)).not_to match(/"task_id"|shell|foreign|admin|caller/)

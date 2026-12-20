@@ -3,6 +3,7 @@
 require 'digest'
 require 'legion/extensions/helpers/lex'
 require 'legion/transport/task/protocol'
+require 'legion/extensions/llm/plexus/helpers/completion'
 require 'legion/extensions/llm/plexus/helpers/review'
 require 'legion/extensions/llm/plexus/helpers/review_scope'
 require 'legion/extensions/llm/plexus/helpers/history'
@@ -54,13 +55,14 @@ module Legion
                 raise Legion::Extensions::Llm::Plexus::DispatchError, 'invalid review handoff'
               end
 
-              scope = Legion::Extensions::Llm::Plexus::Helpers::ReviewScope.new(grant: review)
+              open_ended = Legion::Extensions::Llm::Plexus::Helpers::Completion.open?(turns: state.fetch(:session).fetch(:max_turns))
+              scope = Legion::Extensions::Llm::Plexus::Helpers::ReviewScope.new(grant: review, open_ended: open_ended)
               pair = scope.pair(question: question, fleet: turn.fetch(:fleet), participants: turn[:participants])
               grant = scope.child_plan(digest: digest, reviewers: turn[:reviewers], review_context: turn[:review_context])
               grant[:request_task_id] = task_id
               grant[:tool] = turn.fetch(:review_tool, Legion::Extensions::Llm::Plexus::Helpers::Review::TOOL_NAME)
               job = Legion::Extensions::Llm::Plexus::Helpers::Review.start(
-                question: question, participants: pair, max_turns: turn.fetch(:max_turns, settings[:deathmatch_turns]), config: settings,
+                question: question, participants: pair, max_turns: turn.fetch(:max_turns) { scope.default_turns }, config: settings,
                 review_context: grant[:review_context], fleet: turn.fetch(:fleet), grant: grant
               )
               job.merge(request_usage: turn.fetch(:usage))

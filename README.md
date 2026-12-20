@@ -105,6 +105,13 @@ the route, request ID, conversation ID, turn number and projection digest for ea
 A failed dispatch returns the accepted prefix and a structured error. Treat the final
 answer as the last participant's position. Participants can disagree.
 
+When a task supplies an invalid turn count, a missing or impossible comparison
+boundary, or duplicate seats, Plexus returns `success: false`, `continue: false`
+and an `invalid_session` error before starting a model turn. Hosts that map
+`task.failed` through `Legion::Runner::Outcome` return HTTP 422. The error
+message is in `data.result.error.message`. Direct Ruby calls still raise
+`InvalidSessionError` for these inputs.
+
 Plexus sets `incognito: false` on every inference, including nested reviews.
 Use the request ID to look up a turn in the host's LLM ledger. Each turn has a
 fresh conversation ID so the host cannot replay another seat's history.
@@ -235,6 +242,8 @@ match `llm_message_inference_requests.request_ref`. An interrupted review report
 the completed prefix and an unresolved outcome. When available, `error.request_id`
 and `error.stop_reason` identify the failed request.
 
+An open-ended conversation's `request` reviews also close by vote, including
+when Tasker resumes them. An explicit `deathmatch` can set its own turn count.
 Open-ended runs rotate through an explicit list of pairs. Fixed runs consume
 the list in order, even when a child review closes by vote. Repeating a question
 already under review stops that cycle. The host controls tool execution.

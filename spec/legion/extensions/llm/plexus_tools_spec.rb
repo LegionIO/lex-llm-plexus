@@ -196,6 +196,22 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
     expect(Legion::JSON.load(body.fetch(:content).first.fetch(:text))).to include(success: true, completion: 'all_done', turns: 2)
   end
 
+  it 'reports a rejected nested comparison as an MCP error even inside another comparison task' do
+    name = 'legion-llm_plexus-converse-compare'
+    entry = Legion::Tools::Registry.for_extension('lex-llm-plexus').find { |tool| tool.tool_name == name }
+    adapter = Legion::MCP::ToolAdapter.from_legion_tool(entry)
+    server = MCP::Server.new(name: 'legion', version: Legion::MCP::VERSION, tools: [adapter])
+    params = { name: name, arguments: { seed: seed, participants: seats, max_turns: 2, scramble_after: 2 } }
+    request = { jsonrpc: '2.0', id: 'nested-compare', method: 'tools/call', params: params }
+    context = { runner_class: Legion::Extensions::Llm::Plexus::Runners::Converse.name, function: 'compare' }
+    result = Legion::Context.with_task_context(context) do
+      Legion::JSON.load(server.handle_json(Legion::JSON.dump(request))).fetch(:result)
+    end
+    expect(result[:isError]).to be(true)
+    expect(result.fetch(:content).first.fetch(:text)).to include('scramble_after')
+    expect(inventory.calls).to be_empty
+  end
+
   it 'keeps server tool calls synchronous with Tasker enabled' do
     publish_seats
     tools = Legion::Tools::Registry.for_extension('lex-llm-plexus').map { |tool| Legion::MCP::ToolAdapter.from_legion_tool(tool) }
