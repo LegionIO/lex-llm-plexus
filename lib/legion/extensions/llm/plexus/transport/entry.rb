@@ -12,7 +12,7 @@ module Legion
           module Entry
             private
 
-            def dispatch_runner(message, runner, function, check_subtask, generate_task)
+            def dispatch_runner(message, runner, function, check_subtask, generate_task, &)
               # The host loads legion-rbac only on installations that use it.
               return super unless defined?(Legion::Rbac)
 
@@ -20,7 +20,7 @@ module Legion
                                        :use_runner, :check_subtask, :generate_task, :catch_exceptions)
               begin
                 Legion::Ingress.run(payload: payload, runner_class: runner, function: function, source: 'amqp',
-                                    principal: Legion::Rbac::Principal.anonymous, check_subtask: check_subtask, generate_task: generate_task)
+                                    principal: Legion::Rbac::Principal.anonymous, check_subtask: check_subtask, generate_task: generate_task, &)
               rescue Legion::Rbac::AccessDenied => e
                 # A permanent denial must not enter the transport retry loop.
                 handle_exception(e, level: :warn, operation: :plexus_entry, function: function)

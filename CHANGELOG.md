@@ -8,6 +8,7 @@
 
 ### Fixed
 - Submit broker entries through the host's execution policy when RBAC is loaded. A delivery cannot grant itself a caller identity or roles. Turn continuations retain their registered destinations.
+- Forward the host subscription callback through Ingress. A retried turn stays pending until the final attempt and a failed follow-up publication cannot replay a completed turn.
 
 ### Added
 - Set `extensions.llm.plexus.tool_choice` to `none` to keep a discussion or review focused on the supplied evidence. Every seat uses the native no-tools mode. The default `auto` preserves existing tool behavior.

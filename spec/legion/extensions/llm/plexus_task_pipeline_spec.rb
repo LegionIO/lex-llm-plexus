@@ -152,6 +152,25 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
     expect(inventory.calls).to be_empty
   end
 
+  it 'lets the subscription settle a retried entry before the host marks it terminal', :broker_entries do
+    PlexusTaskPipeline.open(install: false) do
+      receiver = described_class.runners.fetch(:converse).fetch(:runner_module)
+      actor = described_class.actors.fetch(:converse).fetch(:actor_class).allocate
+      allow(receiver).to receive(:converse).and_raise(IOError, 'retry the entry')
+      attempts = []
+      expect do
+        actor.send(:dispatch_runner, { args: args }, receiver, 'converse', false, true) do |error:, task_id:|
+          attempts << [error.class, task_id]
+          :retried
+        end
+      end.to raise_error(IOError, 'retry the entry')
+
+      job = Legion::Data::Model::Task.first
+      expect(job.status).to eq('task.queued')
+      expect(attempts).to eq([[IOError, job.id]])
+    end
+  end
+
   it 'leaves an unauthorized submission at Ingress without generating any tasks' do
     seats.each { |seat| inventory.publish(**seat) }
     PlexusTaskPipeline.open do |pipeline|
