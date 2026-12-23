@@ -56,7 +56,7 @@ extension lifecycle handle both use `lex-llm-plexus`.
 ### Pick two model seats
 
 Call `legion_list_llm_offerings` with `{"chat_eligible":true}` in a chat on
-`legion-llm` 0.16.47 or later. The result groups live offerings by provider,
+`legion-llm` 0.16.86 or later. The result groups live offerings by provider,
 instance, model, tier and type. Copy a model name for flexible placement or
 the full `lane_id` for a specific route. Use `{}` to see all published
 offerings allowed by policy, including blocked lanes and their reasons.
@@ -146,7 +146,7 @@ and omit `terminal_id`. For example, `offset: 3, limit: 2` reads turns four and 
 A comparison returns the corresponding pages under `control` and `scrambled`.
 A single conversation or review returns `branch`. Reading a page makes no model calls.
 
-Native chat history requires the caller scope supplied by `legion-llm` 0.16.48 or later.
+Native chat history uses the caller scope supplied by `legion-llm`.
 Plexus uses the host cache and its configured expiry, subject to the sensitive-data
 TTL. It stores the public transcript, dispatches and summary fields. When the cache
 or caller scope is unavailable, keep the returned result. An expired or mismatched
@@ -214,8 +214,7 @@ Control                   A B A B     |    A B A B
 Scrambled                 A B A B     |    B A B A
 ```
 
-With `legion-llm` 0.16.49 or later, equivalent comparisons requested in the
-same model reply run once. Plexus compares the validated seats, mode, turn
+Equivalent comparisons requested in the same model reply run once. Plexus compares the validated seats, mode, turn
 budget, cut, routing and review settings after applying defaults. Each duplicate
 returns the same `run_id`, a `duplicate_of` reference to the first tool call
 and empty usage. Use the original result for the transcript. A later model
@@ -369,8 +368,8 @@ Plexus · review depth 1 · turn 1/2 completed by gemma-4-31b-it
 Messages, Responses and Chat Completions receive the same status. An
 open-ended run shows the current turn without a total. Status never enters
 the participants' histories or the evidence. The runner returns one tool
-result to the requesting model after the run finishes. During a slow turn
-the host sends transport keepalives at `llm.streaming.keep_alive_interval_ms`.
+result to the requesting model after the run finishes. Clients should allow
+for the duration of a model call between updates.
 
 ## Optional persisted task chains
 
