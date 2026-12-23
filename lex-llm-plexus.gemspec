@@ -28,7 +28,7 @@ Gem::Specification.new do |spec|
   spec.require_paths = ['lib']
 
   spec.add_dependency 'legion-data', '>= 1.11.0'
-  spec.add_dependency 'legionio', '>= 1.9.52'
+  spec.add_dependency 'legionio', '>= 1.9.66'
   spec.add_dependency 'legion-json', '>= 1.2.1'
   spec.add_dependency 'legion-llm', '>= 0.16.86'
   spec.add_dependency 'legion-logging', '>= 1.3.2'

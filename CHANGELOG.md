@@ -1,9 +1,13 @@
 # Changelog
 
-## [0.12.1] - 2026-12-23
+## [0.12.5] - 2026-12-23
 
 ### Changed
 - Require `legion-llm` 0.16.86 or later for streamed progress and enforcement of disabled tools even when a provider returns an unsolicited tool call.
+- Require LegionIO 1.9.66 for runner registration, task lineage and persisted turn results. Exercise the matching framework extensions in CI.
+
+### Fixed
+- Submit broker entries through the host's execution policy when RBAC is loaded. A delivery cannot grant itself a caller identity or roles. Turn continuations retain their registered destinations.
 
 ### Added
 - Set `extensions.llm.plexus.tool_choice` to `none` to keep a discussion or review focused on the supplied evidence. Every seat uses the native no-tools mode. The default `auto` preserves existing tool behavior.

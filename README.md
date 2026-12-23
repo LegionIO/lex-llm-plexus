@@ -25,6 +25,10 @@ and assume the caller has access. If your host enforces RBAC, the caller needs p
 to execute the runner and the `legion:plexus` service needs `use` on `llm/pipeline`.
 Plexus supplies no roles with an inference.
 
+The Converse and Deathmatch subscriptions use the host's entry permissions
+for broker deliveries. Message fields cannot grant a caller roles. A denied
+entry creates no task and sends no inference request.
+
 ### Use Plexus from an ordinary chat
 
 The enabled extension registers six non-deferred tools through LegionIO's runner
@@ -375,8 +379,10 @@ for the duration of a model call between updates.
 
 Set `task_chains: true` to persist each turn through Tasker. That path needs
 Legion Data, transport, `lex-lex`, Tasker, Conditioner and Transformer, with compatible
-task metadata and result persistence. The integration bundle uses LegionIO
-`ca58b86668d0e8fe65741909727249d2a95d8add` and version 0.4.0 of the three task stages.
+task metadata and result persistence. Use LegionIO 1.9.66 or newer, Lex 0.3.7,
+Tasker 0.4.1, Conditioner 0.4.0 and Transformer 0.4.0 or compatible later releases.
+Each completed Turn stores its result on the child task. The initial job can
+return its result directly without storing a second copy.
 
 In this mode **omit** the two `false` task switches from the synchronous API example.
 The submission returns an initial task ID and run ID. Tasker checks each relationship,

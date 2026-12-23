@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/subscription'
+require 'legion/extensions/llm/plexus/transport/entry'
 
 module Legion
   module Extensions
@@ -10,6 +11,8 @@ module Legion
           # Each delivery finishes in this actor unless the operator selects
           # the persisted task pipeline.
           class Converse < Legion::Extensions::Actors::Subscription
+            include Legion::Extensions::Llm::Plexus::Transport::Entry
+
             def generate_task?
               settings[:task_chains] == true
             end

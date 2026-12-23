@@ -9,37 +9,8 @@ jobs:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
     # Exercise the matching canonical, executor and task APIs before release.
     with:
-      companion-gems: &task-gems |
-        {
-          "lex-llm": {
-            "repository": "LegionIO/lex-llm",
-            "ref": "0dfba89882cb41f845fbb64404923f7cfa533eba"
-          },
-          "legion-llm": {
-            "repository": "LegionIO/legion-llm",
-            "ref": "44da39a6ecaa2f79724aa1dfd209085d09a12aa0"
-          },
-          "legionio": {
-            "repository": "LegionIO/LegionIO",
-            "ref": "ca58b86668d0e8fe65741909727249d2a95d8add"
-          },
-          "lex-lex": {
-            "repository": "LegionIO/lex-lex",
-            "ref": "693a7b2a6353b68d980207904740d40f372fe9c0"
-          },
-          "lex-tasker": {
-            "repository": "LegionIO/lex-tasker",
-            "ref": "ab3911c6ca009ef6b2440d2e78f7027ead8db07c"
-          },
-          "lex-conditioner": {
-            "repository": "LegionIO/lex-conditioner",
-            "ref": "42aad20eeba96d6b14eb02d6ac303cf51df5c1b2"
-          },
-          "lex-transformer": {
-            "repository": "LegionIO/lex-transformer",
-            "ref": "52a85a907042e38777fa3893a81605899d32a2b6"
-          }
-        }
+      companion-gems: &task-gems >-
+        ${{ github.event_name == 'pull_request' && '{"legion-apollo":{"ref":"23ed4c67f00276d20e376fab343e263913042952","repository":"LegionIO/legion-apollo"},"legion-gaia":{"ref":"9ff8bc6de69c3e362e293347c5e4341b8d9dbc1c","repository":"LegionIO/legion-gaia"},"legion-llm":{"ref":"688d4b5368dff2db76627bb486f15e65e423d544","repository":"LegionIO/legion-llm"},"legion-mcp":{"ref":"20f5110d7092861b4f6052416265d4dabe391ae0","repository":"LegionIO/legion-mcp"},"legionio":{"ref":"308aebb5fb071f704cc62211144d7fe239846fb1","repository":"LegionIO/LegionIO"},"lex-agentic-affect":{"ref":"efafb336d9a3fe587c5c2a8bca8d9228d3858dd1","repository":"LegionIO/lex-agentic-affect"},"lex-agentic-attention":{"ref":"cb1ca8fdfe3542d30deee53219226501becee24a","repository":"LegionIO/lex-agentic-attention"},"lex-agentic-defense":{"ref":"a670db039e35d06f30fbeda6361c7d1c71783f4e","repository":"LegionIO/lex-agentic-defense"},"lex-agentic-executive":{"ref":"c82a589109afab4a693df5669aafdba77109a01c","repository":"LegionIO/lex-agentic-executive"},"lex-agentic-homeostasis":{"ref":"4d3d3b504b8baa0f4f2ff9373b60355fdf3534f9","repository":"LegionIO/lex-agentic-homeostasis"},"lex-agentic-imagination":{"ref":"074078d42e51ac161e9682f1dcdd29368a583cfa","repository":"LegionIO/lex-agentic-imagination"},"lex-agentic-inference":{"ref":"93f7bb151e49b2fe3421f3abf2147c4c514e1a74","repository":"LegionIO/lex-agentic-inference"},"lex-agentic-integration":{"ref":"c1b64d646fca18259aec2ec2151f4c3602b713de","repository":"LegionIO/lex-agentic-integration"},"lex-agentic-language":{"ref":"fb5948706c77d44ea889b510934d4e75c5398f6c","repository":"LegionIO/lex-agentic-language"},"lex-agentic-learning":{"ref":"1851c7d0a343f4c36ce956c7144d584d63951fa6","repository":"LegionIO/lex-agentic-learning"},"lex-agentic-memory":{"ref":"79773709d9221693c2faf787e4a23229629e6964","repository":"LegionIO/lex-agentic-memory"},"lex-agentic-self":{"ref":"2b5d6d68bcd65b55d1b7d39a3dc3178463826611","repository":"LegionIO/lex-agentic-self"},"lex-agentic-social":{"ref":"5068df56aad122f78e918c3ac748dc7e541bd2c9","repository":"LegionIO/lex-agentic-social"},"lex-apollo":{"ref":"6cabd941e189a759e6499c67b069cecb91b4b692","repository":"LegionIO/lex-apollo"},"lex-coldstart":{"ref":"eeb218e0d9869b1ca5e914de14036ff3190e4342","repository":"LegionIO/lex-coldstart"},"lex-conditioner":{"ref":"278b52e7c307a0ee3b9b1d91a3532d9ea22f7156","repository":"LegionIO/lex-conditioner"},"lex-extinction":{"ref":"d455e4bb8e706e393ac32b3a0f1149862892c8ec","repository":"LegionIO/lex-extinction"},"lex-knowledge":{"ref":"d35bba1953707095a7a3506dd4384be49e565c08","repository":"LegionIO/lex-knowledge"},"lex-lex":{"ref":"f1fff200242ffe7ecd6d4cc1d1e1e0bc9b1de284","repository":"LegionIO/lex-lex"},"lex-llm":{"ref":"0dfba89882cb41f845fbb64404923f7cfa533eba","repository":"LegionIO/lex-llm"},"lex-mesh":{"ref":"6ee8b598ce097784f54727f9628bc76ed6ede753","repository":"LegionIO/lex-mesh"},"lex-mind-growth":{"ref":"62c932b4fde7347b7385790169bca991686780d8","repository":"LegionIO/lex-mind-growth"},"lex-synapse":{"ref":"0a577cfa67dc5436b16d34ac0e6c884b33e17ac1","repository":"LegionIO/lex-synapse"},"lex-tasker":{"ref":"54e501719209a051d6219478b7ba068ce52b865d","repository":"LegionIO/lex-tasker"},"lex-tick":{"ref":"a9e83ad5ed3112c12eaf9300f408a57c102b3768","repository":"LegionIO/lex-tick"},"lex-transformer":{"ref":"e869d7b26b7802ff06398fd7deea8c63f25b2b83","repository":"LegionIO/lex-transformer"}}' || '{}' }}
 
   excluded-files:
     uses: LegionIO/.github/.github/workflows/excluded-files.yml@main

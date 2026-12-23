@@ -105,7 +105,7 @@ class PlexusTaskPipeline
     return [] unless root[:task_id]
 
     id = root.fetch(:task_id)
-    @database[:tasks].where(Sequel.or(id: id, master_id: id)).order(:id).all.each do |row|
+    Legion::Data::Model::Task.where(Sequel.or(id: id, master_id: id)).order(:id).naked.all.each do |row|
       TASK_JSON.each do |key|
         row[key] = Legion::JSON.load(row[key]) if row[key].is_a?(String)
       end

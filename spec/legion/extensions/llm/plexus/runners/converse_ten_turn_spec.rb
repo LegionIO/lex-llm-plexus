@@ -21,11 +21,25 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
   it 'persists ten alternating native turns and sends the full speaker-relative history to each provider' do
     participants.each { |seat| inventory.publish(**seat) }
     args = { seed: seed, participants: participants, mode: :find_a_solution, max_turns: 10 }
-    report = PlexusTaskPipeline.open do |pipeline|
-      pipeline.run(runner: :converse, function: :converse, args: args)
+    report, turn_id = PlexusTaskPipeline.open do |pipeline|
+      runner = Legion::Data::Model::Runner.first(namespace: Legion::Extensions::Llm::Plexus::Runners::Turn.name)
+      function = Legion::Data::Model::Function.first(runner_id: runner.id, name: 'advance')
+      [pipeline.run(runner: :converse, function: :converse, args: args), function.id]
     end
 
-    tasks = report.fetch(:tasks).select { |task| task[:status] == 'task.completed' && task[:function_args].key?(:plexus) }
+    rows = report.fetch(:tasks)
+    expect(rows.size).to eq(12)
+    expect(rows.first).to include(id: report.dig(:root, :task_id), status: 'task.completed')
+    expect(rows.last).to include(function_id: turn_id, status: 'task.skipped', results: include(valid: false))
+    rows.each_cons(2) do |parent, child|
+      expect(child).to include(parent_id: parent[:id], master_id: rows.first[:id], function_id: turn_id)
+    end
+    tasks = rows[1...-1]
+    expect(tasks).to all(include(status: 'task.completed', function_args: include(plexus: be_a(Hash))))
+    completed = report.fetch(:events).select do |event|
+      event[:event] == 'task.completed' && event[:runner_class].to_s == Legion::Extensions::Llm::Plexus::Runners::Turn.name
+    end
+    expect(completed.map { |event| event[:task_id] }).to match_array(tasks.map { |task| task[:id] })
     expect(tasks.size).to eq(10)
     expect(inventory.calls.size).to eq(10)
     expect(inventory.calls.map { |call| call[:model] }).to eq(%w[model-a model-b] * 5)
