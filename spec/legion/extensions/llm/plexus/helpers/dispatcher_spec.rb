@@ -43,12 +43,46 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
     described_class.dispatch(participant: seat, request: request, session: session, review: review)
   end
 
+  it 'keeps every reviewer tool-free for the duration of a scoped review' do
+    inventory = PlexusOfflineInventory.new
+    inventory.with_inventory do
+      %i[primary secondary].each do |key|
+        inventory.publish(provider: :example, instance: key, model: key.to_s, tools: true)
+      end
+      Legion::Settings.with_overlay(extensions: { llm: { plexus: { tool_choice: :none, deathmatch_turns: 2 } } }) do
+        result = Legion::Extensions::Llm::Plexus::Runners::Deathmatch.request(question: 'Is the review complete?')
+        expect(result).to include(success: true, turns: 2)
+        expect(inventory.calls.map { |call| call[:model] }).to contain_exactly('primary', 'secondary')
+        expect(inventory.calls).to all(include(tools: be_nil.or(be_empty)))
+      end
+      expect(described_class.settings[:tool_choice]).to eq(:auto)
+    end
+  end
+
   describe '.dispatch' do
     around do |example|
       inventory = PlexusOfflineInventory.new
       inventory.with_inventory do
         %i[primary secondary].each { |key| inventory.publish(provider: :example, instance: key, model: 'model-a', tools: true) }
         example.run
+      end
+    end
+
+    it 'accepts the JSON setting for ordinary participants and suppresses the nested review tool' do
+      Legion::Settings.with_overlay(extensions: { llm: { plexus: { tool_choice: 'none' } } }) do
+        [false, true].each do |review|
+          inference = described_class.build_request(participant: participant, request: request, session: session, review: review)
+          expect(inference.tool_choice).to eq(mode: :none)
+          expect(inference.tools).to be_nil
+        end
+      end
+      expect(described_class.build_request(participant: participant, request: request, session: session, review: true).tools).not_to be_empty
+    end
+
+    it 'rejects invalid host tool policy before execution' do
+      Legion::Settings.with_overlay(extensions: { llm: { plexus: { tool_choice: 'all' } } }) do
+        expect { described_class.build_request(participant: participant, request: request, session: session) }
+          .to raise_error(Legion::Extensions::Llm::Plexus::InvalidSessionError, /tool_choice/)
       end
     end
 

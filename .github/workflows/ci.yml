@@ -13,11 +13,11 @@ jobs:
         {
           "lex-llm": {
             "repository": "LegionIO/lex-llm",
-            "ref": "36c17e2e97f160198898017e2ccfd5cebb00f791"
+            "ref": "0dfba89882cb41f845fbb64404923f7cfa533eba"
           },
           "legion-llm": {
             "repository": "LegionIO/legion-llm",
-            "ref": "e16fca51fdcebe1cf378306512a898a2d0499b3d"
+            "ref": "44da39a6ecaa2f79724aa1dfd209085d09a12aa0"
           },
           "legionio": {
             "repository": "LegionIO/LegionIO",

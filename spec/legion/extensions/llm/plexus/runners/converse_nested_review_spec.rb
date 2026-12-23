@@ -188,7 +188,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     expect(inventory.calls[2][:messages].last.content).not_to include(task)
     expect(inventory.calls[4][:messages].last.content).to include(narrower)
     expect(inventory.calls[4][:messages].last.content).not_to match(/Outer premise|timer reading/)
-    expect(inventory.calls[4][:tools]).not_to have_key(review_tool.to_sym)
+    expect(inventory.calls[4][:tools]).to be_nil.or(be_empty)
     expect(inventory.calls[6][:messages].last.content).to include('leaf-a check')
     expect(inventory.calls[7][:messages].last.content).to include('leaf-a check')
     expect(inventory.calls[8][:messages].last.content).to include('middle-a check')

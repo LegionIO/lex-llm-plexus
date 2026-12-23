@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.1] - 2026-12-23
+
+### Changed
+- Require `legion-llm` 0.16.86 or later for streamed progress and enforcement of disabled tools even when a provider returns an unsolicited tool call.
+
+### Added
+- Set `extensions.llm.plexus.tool_choice` to `none` to keep a discussion or review focused on the supplied evidence. Every seat uses the native no-tools mode. The default `auto` preserves existing tool behavior.
+
 ## [0.12.0] - 2026-12-20
 
 - Report live turns, comparison branches and nested reviews through the

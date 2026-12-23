@@ -342,6 +342,7 @@ Set these conversation controls under `extensions.llm.plexus`.
 | `attribution` / `default_mode` | `merged` / `find_a_solution` |
 | `observation_tools` | empty |
 | `turn_limit` / `deathmatch_turn_limit` | unset, optional ceilings for explicit counts |
+| `tool_choice` | `auto` lets the host offer tools. `none` disables tools for each participant, including nested reviews. |
 | `review_limit` / `review_depth` | unset |
 | `observation_chars` / `deathmatch_evidence_chars` | unset |
 
