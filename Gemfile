@@ -10,6 +10,7 @@ sources = {
   'legionio'        => '../../LegionIO',
   'lex-llm'         => '../lex-llm',
   'lex-lex'         => '../../extensions-framework/lex-lex',
+  'lex-node'        => '../../extensions-framework/lex-node',
   'lex-tasker'      => '../../extensions-framework/lex-tasker',
   'lex-conditioner' => '../../extensions-framework/lex-conditioner',
   'lex-transformer' => '../../extensions-framework/lex-transformer'
@@ -20,7 +21,7 @@ sources = {
 companions = File.expand_path('.ci-dependencies', __dir__)
 staged = File.file?(File.join(companions, 'legion-gaia', 'legion-gaia.gemspec'))
 {
-  '../..'                    => %w[legion-data legion-gaia legion-mcp legion-apollo],
+  '../..'                    => %w[legion-data legion-gaia legion-mcp legion-apollo legion-transport],
   '../../extensions'         => %w[lex-apollo lex-knowledge lex-mesh lex-privatecore],
   '../../extensions-agentic' => %w[
     lex-agentic-affect lex-agentic-attention lex-agentic-defense lex-agentic-executive
