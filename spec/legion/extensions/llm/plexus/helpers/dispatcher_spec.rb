@@ -68,6 +68,22 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Helpers::Dispatcher do
       end
     end
 
+    it 'emits one call marker for the nested participant with separate service identifiers' do
+      logger = described_class.send(:log)
+      allow(described_class).to receive(:log).and_return(logger)
+      entries = []
+      allow(logger).to receive(:unknown) { |&message| entries << message.call }
+
+      dispatch do |inference|
+        expect(entries.length).to eq(1)
+        expect(entries.first).to include('action=gaia_llm_call source=lex-llm-plexus operation=participant',
+                                         "service_request_id=#{inference.id}", "service_conversation_id=#{inference.conversation_id}")
+        expect(entries.first).not_to match(/\s(?:request|conversation)_id=/)
+        reply(inference: inference)
+      end
+      expect(entries.length).to eq(1)
+    end
+
     it 'accepts the JSON setting for ordinary participants and suppresses the nested review tool' do
       Legion::Settings.with_overlay(extensions: { llm: { plexus: { tool_choice: 'none' } } }) do
         [false, true].each do |review|

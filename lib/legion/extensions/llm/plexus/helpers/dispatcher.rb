@@ -173,9 +173,14 @@ module Legion
                 previous = EXECUTOR_CONTEXT.to_h { |key| [key, thread[key]] }
                 log.debug do
                   "[llm][plexus] action=inference session=#{session.id} seat=#{participant.id} " \
-                    "request_id=#{inference.id} conversation_id=#{inference.conversation_id}"
+                    "service_request_id=#{inference.id} service_conversation_id=#{inference.conversation_id}"
                 end
-                Legion::LLM::Inference::Executor.new(inference).call
+                executor = Legion::LLM::Inference::Executor.new(inference)
+                log.unknown do
+                  "action=gaia_llm_call source=lex-llm-plexus operation=participant api=chat mode=#{session.mode} " \
+                    "service_request_id=#{inference.id} service_conversation_id=#{inference.conversation_id} messages=#{inference.messages.size}"
+                end
+                executor.call
               ensure
                 previous&.each { |key, value| thread[key] = value }
               end

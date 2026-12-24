@@ -3,6 +3,7 @@
 ## [0.12.5] - 2026-12-23
 
 ### Changed
+- Record each participant inference at ANY with the generated request ID and conversation ID. Selecting reviewers alone does not emit a model call marker.
 - Require `legion-llm` 0.16.86 or later for streamed progress and enforcement of disabled tools even when a provider returns an unsolicited tool call.
 - Require LegionIO 1.9.66 for runner registration, task lineage and persisted turn results. Exercise the matching framework extensions in CI.
 
