@@ -64,6 +64,9 @@ module Legion
                   raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'Plexus tool_choice must be auto or none'
                 end
 
+                restriction = Legion::Extensions::Llm::Plexus::Helpers::Inputs.tool_choice(value: session.metadata[:tool_choice])
+                choice = :none if restriction == :none
+
                 inference = Legion::LLM::Inference::Request.build(
                   messages:        request.fetch(:messages),
                   system:          request.fetch(:system),

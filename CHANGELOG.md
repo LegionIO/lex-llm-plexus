@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.12.6] - 2026-12-24
+
+### Added
+- Accept `tool_choice: none` on Converse to disable native tools for that run and persisted turns. Omitted or `auto` preserves host policy.
+
 ## [0.12.5] - 2026-12-23
 
 ### Changed

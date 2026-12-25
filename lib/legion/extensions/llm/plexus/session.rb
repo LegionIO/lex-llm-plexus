@@ -2,6 +2,7 @@
 
 require 'securerandom'
 require 'legion/extensions/llm/plexus/errors'
+require 'legion/extensions/llm/plexus/helpers/inputs'
 require 'legion/extensions/llm/plexus/helpers/completion'
 require 'legion/extensions/llm/plexus/helpers/modes'
 require 'legion/extensions/llm/plexus/helpers/snapshot'
@@ -14,8 +15,9 @@ module Legion
         # A validated snapshot of the task, participants in speaking order, and turn budget.
         Session = ::Data.define(:id, :participants, :mode, :seed, :max_turns, :metadata) do
           # Capture the same settings for every turn and for both arms of a fork.
-          def self.for_run(seed:, participants:, mode:, config:, max_turns: config[:max_turns], **)
+          def self.for_run(seed:, participants:, mode:, config:, tool_choice: nil, max_turns: config[:max_turns], **)
             validate_controls!(config: config)
+            choice = Legion::Extensions::Llm::Plexus::Helpers::Inputs.tool_choice(value: tool_choice)
             limit = config[:turn_limit]
             mode = config[:default_mode] if mode.nil?
             session = build(seed: seed, participants: participants, mode: mode, max_turns: max_turns)
@@ -28,6 +30,7 @@ module Legion
             )
             baseline = "#{baseline}\n\n#{Legion::Extensions::Llm::Plexus::Helpers::Completion::INSTRUCTIONS}" if session.open_ended?
             controls = config.slice(:temperature, :observation_chars)
+            controls[:tool_choice] = choice if choice
             session.with(metadata: controls.merge(baseline: baseline))
           end
 

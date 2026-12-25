@@ -42,12 +42,17 @@ module Legion
             end
 
             def offered?(state:, **)
+              return false if state.dig(:session, :metadata, :tool_choice).to_s == 'none'
               return false unless state[:review] && !state.key?(:advice)
 
               Legion::Extensions::Llm::Plexus::Helpers::ReviewScope.new(grant: state[:review]).available?
             end
 
             def request(state:, turn:, task_id:, **)
+              if state.dig(:session, :metadata, :tool_choice).to_s == 'none'
+                raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'tools are disabled for this run'
+              end
+
               review = state.fetch(:review)
               question = turn.fetch(:question)
               digest = Digest::SHA256.hexdigest(question.strip)

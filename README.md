@@ -104,6 +104,60 @@ curl -fsS "$LEGION_URL/api/llm/models" |
       {lane_id: .offering_id, provider: .provider_family, model, instance: .provider_instance, tier}'
 ```
 
+### Delegate one engineering review without model tools
+
+Use this option when participants should work only from the supplied
+evidence. A route pin selects the model serving that seat. If tools are
+available, a participant can still request another discussion with its own
+routes. Pass `"tool_choice": "none"` to Converse to disable tools for every
+turn in this run, including turns resumed by Tasker. Other conversations
+retain their ordinary settings. Omitting the field or selecting `auto`
+inherits the host policy. Neither can enable tools the host disabled.
+
+Confirm your host has this release first. Older versions can ignore the
+field. Choose two eligible, non-Fleet lane IDs from the running host. For
+a local review, verify that both name the intended provider and instances.
+Supply a concise brief and the relevant code or tests as evidence.
+
+```json
+{
+  "runner_class": "Legion::Extensions::Llm::Plexus::Runners::Converse",
+  "function": "converse",
+  "generate_task": true,
+  "check_subtask": false,
+  "fleet": false,
+  "tool_choice": "none",
+  "max_turns": 2,
+  "participants": [
+    {"id": "engineer", "lane_id": "<first lane_id>"},
+    {"id": "reviewer", "lane_id": "<second lane_id>"}
+  ],
+  "seed": "Propose the smallest repair. Review its failure cases and name a regression test.",
+  "review_context": "<bounded evidence with file paths and source revision>"
+}
+```
+
+Save the edited request outside the repository. For a synchronous run,
+check that the running host lists the keyword, then post once and save
+the result. Stop if the keyword is missing.
+
+```sh
+umask 077
+curl -fsS http://127.0.0.1:4567/api/extension_catalog/lex-llm-plexus/runners/converse/functions/converse |
+  jq -e '.data.args | any(. == ["key", "tool_choice"])' &&
+curl --fail-with-body -sS http://127.0.0.1:4567/api/tasks \
+  --json @request.json -o response.json
+jq '.data | {task_id, status, success, result: (.result |
+  {run_id, status, success, turns, usage, dispatches, error})}' response.json
+```
+
+For a finished review, check both success values, the two dispatch routes
+and the request IDs. Inspect the transcript in the saved response and test
+the proposed change independently. Task status alone cannot recover a
+synchronous transcript. When the result contains `continue: true`, follow
+the persisted branch through Tasker instead. A turn limit bounds replies.
+It leaves provider retries, output size and elapsed time under host policy.
+
 ### Run the three operations
 
 Edit the provider and model names in the [request files](examples) to match your inventory.

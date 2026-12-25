@@ -4,7 +4,7 @@ module Legion
   module Extensions
     module Llm
       module Plexus
-        VERSION = '0.12.5'
+        VERSION = '0.12.6'
       end
     end
   end
