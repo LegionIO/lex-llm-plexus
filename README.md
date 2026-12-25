@@ -158,6 +158,14 @@ synchronous transcript. When the result contains `continue: true`, follow
 the persisted branch through Tasker instead. A turn limit bounds replies.
 It leaves provider retries, output size and elapsed time under host policy.
 
+Treat `usage` as the token counts returned with the participant replies.
+A single participant can require several model calls when it uses tools.
+The last reply can omit earlier rounds. A failed turn can also have a
+provider request without a completed dispatch record. For a cost audit,
+match request IDs against the host's metering records and account for
+any nested runs separately. Missing price data cannot establish a zero
+charge.
+
 ### Run the three operations
 
 Edit the provider and model names in the [request files](examples) to match your inventory.
