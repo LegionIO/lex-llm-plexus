@@ -72,7 +72,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus::Runners::Converse do
     children = inventory.calls.slice(2, 4)
     expect(children.first[:messages].last.content).to include(question)
     expect(children.flat_map { |call| call[:messages].map(&:content) }.join).not_to include('Outer task')
-    expect(children).to all(satisfy { |call| !call[:tools].key?(tool_name.to_sym) })
+    expect(children).to all(include(tools: be_nil.or(be_empty)))
     expect(completed[2][:function_args].to_s).not_to include('Outer task')
     expect(completed[6][:function_args].to_s).to include('rain detected')
     expect(completed[7][:function_args].to_s).to include('rain detected')

@@ -56,6 +56,7 @@ module Legion
             default_mode:              :find_a_solution,
             max_turns:                 0,
             turn_limit:                nil,
+            tool_choice:               :auto,
             attribution:               :merged,
             temperature:               0,
             deathmatch_turns:          0,

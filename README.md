@@ -25,6 +25,10 @@ and assume the caller has access. If your host enforces RBAC, the caller needs p
 to execute the runner and the `legion:plexus` service needs `use` on `llm/pipeline`.
 Plexus supplies no roles with an inference.
 
+The Converse and Deathmatch subscriptions use the host's entry permissions
+for broker deliveries. Message fields cannot grant a caller roles. A denied
+entry creates no task and sends no inference request.
+
 ### Use Plexus from an ordinary chat
 
 The enabled extension registers six non-deferred tools through LegionIO's runner
@@ -56,7 +60,7 @@ extension lifecycle handle both use `lex-llm-plexus`.
 ### Pick two model seats
 
 Call `legion_list_llm_offerings` with `{"chat_eligible":true}` in a chat on
-`legion-llm` 0.16.47 or later. The result groups live offerings by provider,
+`legion-llm` 0.16.86 or later. The result groups live offerings by provider,
 instance, model, tier and type. Copy a model name for flexible placement or
 the full `lane_id` for a specific route. Use `{}` to see all published
 offerings allowed by policy, including blocked lanes and their reasons.
@@ -99,6 +103,68 @@ curl -fsS "$LEGION_URL/api/llm/models" |
   jq '.data.offerings[] | select(.type == "inference" and .health.available == true) |
       {lane_id: .offering_id, provider: .provider_family, model, instance: .provider_instance, tier}'
 ```
+
+### Delegate one engineering review without model tools
+
+Use this option when participants should work only from the supplied
+evidence. A route pin selects the model serving that seat. If tools are
+available, a participant can still request another discussion with its own
+routes. Pass `"tool_choice": "none"` to Converse to disable tools for every
+turn in this run, including turns resumed by Tasker. Other conversations
+retain their ordinary settings. Omitting the field or selecting `auto`
+inherits the host policy. Neither can enable tools the host disabled.
+
+Confirm your host has this release first. Older versions can ignore the
+field. Choose two eligible, non-Fleet lane IDs from the running host. For
+a local review, verify that both name the intended provider and instances.
+Supply a concise brief and the relevant code or tests as evidence.
+
+```json
+{
+  "runner_class": "Legion::Extensions::Llm::Plexus::Runners::Converse",
+  "function": "converse",
+  "generate_task": true,
+  "check_subtask": false,
+  "fleet": false,
+  "tool_choice": "none",
+  "max_turns": 2,
+  "participants": [
+    {"id": "engineer", "lane_id": "<first lane_id>"},
+    {"id": "reviewer", "lane_id": "<second lane_id>"}
+  ],
+  "seed": "Propose the smallest repair. Review its failure cases and name a regression test.",
+  "review_context": "<bounded evidence with file paths and source revision>"
+}
+```
+
+Save the edited request outside the repository. For a synchronous run,
+check that the running host lists the keyword, then post once and save
+the result. Stop if the keyword is missing.
+
+```sh
+umask 077
+curl -fsS http://127.0.0.1:4567/api/extension_catalog/lex-llm-plexus/runners/converse/functions/converse |
+  jq -e '.data.args | any(. == ["key", "tool_choice"])' &&
+curl --fail-with-body -sS http://127.0.0.1:4567/api/tasks \
+  --json @request.json -o response.json
+jq '.data | {task_id, status, success, result: (.result |
+  {run_id, status, success, turns, usage, dispatches, error})}' response.json
+```
+
+For a finished review, check both success values, the two dispatch routes
+and the request IDs. Inspect the transcript in the saved response and test
+the proposed change independently. Task status alone cannot recover a
+synchronous transcript. When the result contains `continue: true`, follow
+the persisted branch through Tasker instead. A turn limit bounds replies.
+It leaves provider retries, output size and elapsed time under host policy.
+
+Treat `usage` as the token counts returned with the participant replies.
+A single participant can require several model calls when it uses tools.
+The last reply can omit earlier rounds. A failed turn can also have a
+provider request without a completed dispatch record. For a cost audit,
+match request IDs against the host's metering records and account for
+any nested runs separately. Missing price data cannot establish a zero
+charge.
 
 ### Run the three operations
 
@@ -146,7 +212,7 @@ and omit `terminal_id`. For example, `offset: 3, limit: 2` reads turns four and 
 A comparison returns the corresponding pages under `control` and `scrambled`.
 A single conversation or review returns `branch`. Reading a page makes no model calls.
 
-Native chat history requires the caller scope supplied by `legion-llm` 0.16.48 or later.
+Native chat history uses the caller scope supplied by `legion-llm`.
 Plexus uses the host cache and its configured expiry, subject to the sensitive-data
 TTL. It stores the public transcript, dispatches and summary fields. When the cache
 or caller scope is unavailable, keep the returned result. An expired or mismatched
@@ -214,8 +280,7 @@ Control                   A B A B     |    A B A B
 Scrambled                 A B A B     |    B A B A
 ```
 
-With `legion-llm` 0.16.49 or later, equivalent comparisons requested in the
-same model reply run once. Plexus compares the validated seats, mode, turn
+Equivalent comparisons requested in the same model reply run once. Plexus compares the validated seats, mode, turn
 budget, cut, routing and review settings after applying defaults. Each duplicate
 returns the same `run_id`, a `duplicate_of` reference to the first tool call
 and empty usage. Use the original result for the transcript. A later model
@@ -342,6 +407,7 @@ Set these conversation controls under `extensions.llm.plexus`.
 | `attribution` / `default_mode` | `merged` / `find_a_solution` |
 | `observation_tools` | empty |
 | `turn_limit` / `deathmatch_turn_limit` | unset, optional ceilings for explicit counts |
+| `tool_choice` | `auto` lets the host offer tools. `none` disables tools for each participant, including nested reviews. |
 | `review_limit` / `review_depth` | unset |
 | `observation_chars` / `deathmatch_evidence_chars` | unset |
 
@@ -368,15 +434,17 @@ Plexus · review depth 1 · turn 1/2 completed by gemma-4-31b-it
 Messages, Responses and Chat Completions receive the same status. An
 open-ended run shows the current turn without a total. Status never enters
 the participants' histories or the evidence. The runner returns one tool
-result to the requesting model after the run finishes. During a slow turn
-the host sends transport keepalives at `llm.streaming.keep_alive_interval_ms`.
+result to the requesting model after the run finishes. Clients should allow
+for the duration of a model call between updates.
 
 ## Optional persisted task chains
 
 Set `task_chains: true` to persist each turn through Tasker. That path needs
 Legion Data, transport, `lex-lex`, Tasker, Conditioner and Transformer, with compatible
-task metadata and result persistence. The integration bundle uses LegionIO
-`ca58b86668d0e8fe65741909727249d2a95d8add` and version 0.4.0 of the three task stages.
+task metadata and result persistence. Use LegionIO 1.9.66 or newer, Lex 0.3.7,
+Tasker 0.4.1, Conditioner 0.4.0 and Transformer 0.4.0 or compatible later releases.
+Each completed Turn stores its result on the child task. The initial job can
+return its result directly without storing a second copy.
 
 In this mode **omit** the two `false` task switches from the synchronous API example.
 The submission returns an initial task ID and run ID. Tasker checks each relationship,

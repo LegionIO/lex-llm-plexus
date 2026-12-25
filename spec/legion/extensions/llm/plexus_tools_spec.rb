@@ -281,13 +281,13 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
     allow(history).to receive(:local_cache_connected?).and_return(true)
     allow(history).to receive(:local_cache_set) { |key, value, phi:| store[key] = value if phi }
     allow(history).to receive(:local_cache_get) { |key| store[key] }
-    run = lambda do |who, conversation, name, args|
+    run = lambda do |who, conversation, name, args, expected_error: false|
       context = { conversation_id: conversation, identity: { id: who, type: :human } }
       server = MCP::Server.new(name: 'legion', version: Legion::MCP::VERSION, tools: tools, server_context: context)
       params = { name: "legion-llm_plexus-converse-#{name}", arguments: args }
       request = { jsonrpc: '2.0', id: name, method: 'tools/call', params: params }
       result = Legion::JSON.load(server.handle_json(Legion::JSON.dump(request))).fetch(:result)
-      expect(result[:isError]).to be(false)
+      expect(result[:isError]).to be(expected_error)
       Legion::JSON.load(result.fetch(:content).first.fetch(:text))
     end
     Legion::Settings.with_overlay(extensions: { llm: { plexus: { task_chains: true } } }) do
@@ -295,8 +295,8 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
       expect(result).to include(success: true, history_available: true)
       query = { run_id: result.fetch(:run_id), offset: 2, limit: 1 }
       expect(run.call('gardener', 'session-a', 'history', query).dig(:scrambled, :transcript)).to eq([result[:scrambled][:transcript][2]])
-      expect(run.call('neighbor', 'session-a', 'history', query)).to include(success: false, error: { code: 'history_unavailable' })
-      expect(run.call('gardener', 'session-b', 'history', query)).to include(success: false, error: { code: 'history_unavailable' })
+      expect(run.call('neighbor', 'session-a', 'history', query, expected_error: true)).to include(success: false, error: { code: 'history_unavailable' })
+      expect(run.call('gardener', 'session-b', 'history', query, expected_error: true)).to include(success: false, error: { code: 'history_unavailable' })
       expect(inventory.calls.size).to eq(6)
     end
   end
@@ -364,14 +364,14 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
         answer(model: model, tool: lookup, arguments: { run_id: reports.first.fetch(:run_id), offset: 3, limit: 2 })
       end
     end
-    request = lambda do |who, chat_id|
+    request = lambda do |who, chat_id, expected_status: :success|
       input = Legion::LLM::Inference::Request.build(
         messages: [{ role: :user, content: 'Discuss the timing.' }], conversation_id: chat_id,
         routing: { provider: :fixture, model: 'chat', instance: 'chat' },
         caller: { requested_by: { type: :worker, identity: who, roles: ['fixture_inference'] } }
       )
       response = Legion::LLM::Inference::Executor.new(input).call
-      expect(response.tools.map(&:status)).to eq([:success])
+      expect(response.tools.map(&:status)).to eq([expected_status])
       reports.last
     end
     result = request.call('offline-submitter', 'first')
@@ -390,8 +390,8 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
       expect(page[branch][:dispatches]).to eq(result[branch][:dispatches].slice(3, 2))
       expect(page[branch]).not_to have_key(:answer)
     end
-    expect(request.call('another-submitter', 'first')).to include(success: false, error: { code: 'history_unavailable' })
-    expect(request.call('offline-submitter', 'second')).to include(success: false, error: { code: 'history_unavailable' })
+    expect(request.call('another-submitter', 'first', expected_status: :error)).to include(success: false, error: { code: 'history_unavailable' })
+    expect(request.call('offline-submitter', 'second', expected_status: :error)).to include(success: false, error: { code: 'history_unavailable' })
     expect(inventory.calls.count { |call| call[:model] != 'chat' }).to eq(9)
     expect(store.length).to eq(1)
   end
@@ -418,6 +418,7 @@ RSpec.describe Legion::Extensions::Llm::Plexus do
     2.times do
       request = Legion::LLM::Inference::Request.build(
         messages: [{ role: :user, content: 'Compare both cuts.' }],
+        tokens:   { max: 2048 },
         routing:  { provider: :fixture, model: 'chat', instance: 'chat' },
         caller:   { requested_by: { type: :worker, identity: 'offline-submitter', roles: ['fixture_inference'] } }
       )

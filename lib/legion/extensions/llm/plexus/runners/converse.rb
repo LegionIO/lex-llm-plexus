@@ -40,11 +40,11 @@ module Legion
                                    properties: Legion::Extensions::Llm::Plexus::Helpers::Inputs::HISTORY, required: %w[run_id]
                                  )
 
-            def converse(seed: nil, participants: nil, mode: nil, max_turns: settings[:max_turns], scramble_after: nil,
+            def converse(seed: nil, participants: nil, tool_choice: nil, mode: nil, max_turns: settings[:max_turns], scramble_after: nil,
                          attribution: nil, substitutions: [], reviewers: nil, review_context: nil, fleet: false, server_context: nil, **)
               result = Legion::Extensions::Llm::Plexus::Helpers::TurnInput.start(
                 config: Legion::Extensions::Llm::Plexus::Helpers::Dispatcher.entry_config(config: settings, server_context: server_context),
-                seed: seed, participants: participants, mode: mode, max_turns: max_turns,
+                seed: seed, participants: participants, mode: mode, max_turns: max_turns, tool_choice: tool_choice,
                 scramble_after: scramble_after, attribution: attribution, substitutions: substitutions,
                 reviewers: reviewers, review_context: review_context, fleet: fleet
               )

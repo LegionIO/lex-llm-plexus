@@ -69,6 +69,7 @@ module Legion
               )
             }.freeze
             CONVERSATION = OPENING.merge(
+              tool_choice: { type: 'string', enum: %w[auto none], description: 'Choose none for a run without tools. Auto inherits host policy.' },
               participants: SEATS, reviewers: REVIEWERS,
               attribution: { type: 'string', enum: %w[merged labeled], description: 'Show peer messages together or with numbered labels.' },
               substitutions: { type: 'array', items: SUBSTITUTION, description: 'Optional per-turn model changes.' }
@@ -85,6 +86,13 @@ module Legion
                            description: 'Count both reviewers. Use at least 2 for a fixed count or 0 or null for no turn limit. ' \
                                         'The default is unlimited unless configured.' }
             }.freeze
+
+            def self.tool_choice(value:, **)
+              return if value.nil? || [:auto, 'auto'].include?(value)
+              return :none if [:none, 'none'].include?(value)
+
+              raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'tool_choice must be auto or none'
+            end
 
             def self.schema(properties:, required:, **)
               { type: 'object', properties: properties, required: required, additionalProperties: false }

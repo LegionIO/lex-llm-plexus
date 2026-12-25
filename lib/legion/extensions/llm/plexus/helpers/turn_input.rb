@@ -24,12 +24,12 @@ module Legion
             TASK_IDS = %i[task_id parent_id master_id relationship_id function_id].freeze
 
             class << self
-              def start(config:, seed:, participants:, mode:, max_turns: config[:max_turns], fleet: false, **options)
+              def start(config:, seed:, participants:, mode:, tool_choice: nil, max_turns: config[:max_turns], fleet: false, **options)
                 return { success: false, continue: false, error: { code: :plexus_disabled } } unless config[:enabled] == true
 
                 Legion::Extensions::Llm::Plexus::Helpers::Inputs.validate_fleet!(fleet: fleet)
                 session = Legion::Extensions::Llm::Plexus::Session.for_run(
-                  seed: seed, participants: participants, mode: mode, max_turns: max_turns, config: config
+                  seed: seed, participants: participants, mode: mode, max_turns: max_turns, config: config, tool_choice: tool_choice
                 )
                 cut = options[:fork_after].nil? ? options[:scramble_after] : options[:fork_after]
                 plan = Legion::Extensions::Llm::Plexus::Helpers::TurnPlan.new(
@@ -151,6 +151,7 @@ module Legion
 
               def validate_controls!(session:, config:)
                 controls = session.metadata
+                Legion::Extensions::Llm::Plexus::Helpers::Inputs.tool_choice(value: controls[:tool_choice])
                 Legion::Extensions::Llm::Plexus::Session.validate_controls!(config: controls)
                 chars = controls[:observation_chars]
                 return if controls[:baseline].is_a?(String) && !controls[:baseline].strip.empty? &&

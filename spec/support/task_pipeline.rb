@@ -41,15 +41,37 @@ class PlexusTaskPipeline
       transport: { connected: true, messages: { encrypt: false }, task_publication: { spool: false } }
     ) do
       Legion::Transport::Connection.setup
-      @database.transaction(rollback: :always, auto_savepoint: true) do
-        yield new(database: @database, install: install)
-      end
+      # Runner sends the next turn only after the previous task commits.
+      # Keep the fixture isolated without rolling back its entire lifetime.
+      clear_fixture(database: @database)
+      yield new(database: @database, install: install)
     ensure
       levels.each { |logger, level| logger.log_level(level) }
       Legion::Transport::Connection.shutdown
       Legion::Data::Connection.sequel = nil
     end
   end
+
+  def self.clear_fixture(database:, **)
+    raise 'requires the in-memory pipeline fixture' unless database.database_type == :sqlite && database.opts[:database] == ':memory:'
+
+    database.transaction do
+      [Legion::Data::Model::TaskLog, Legion::Data::Model::Task, Legion::Data::Model::Relationship].each do |model|
+        raise 'unexpected database for pipeline fixture' unless model.db.equal?(database)
+
+        model.dataset.delete
+      end
+      # Direct-only mode has a smaller Plexus catalogue. Keep the extension
+      # records because the host uses them to remember applied migrations.
+      extension = Legion::Data::Model::Extension.first(name: Legion::Extensions::Llm::Plexus.lex_name)
+      next unless extension
+
+      runners = Legion::Data::Model::Runner.where(extension_id: extension.id)
+      Legion::Data::Model::Function.where(runner_id: runners.select(:id)).delete
+      runners.delete
+    end
+  end
+  private_class_method :clear_fixture
 
   def initialize(database:, install:, **)
     @database = database
@@ -105,7 +127,7 @@ class PlexusTaskPipeline
     return [] unless root[:task_id]
 
     id = root.fetch(:task_id)
-    @database[:tasks].where(Sequel.or(id: id, master_id: id)).order(:id).all.each do |row|
+    Legion::Data::Model::Task.where(Sequel.or(id: id, master_id: id)).order(:id).naked.all.each do |row|
       TASK_JSON.each do |key|
         row[key] = Legion::JSON.load(row[key]) if row[key].is_a?(String)
       end

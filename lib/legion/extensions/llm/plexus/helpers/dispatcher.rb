@@ -59,6 +59,14 @@ module Legion
                 raise Legion::Extensions::Llm::Plexus::DispatchError, "lane_id requires fleet=#{tier == :fleet}" if tier && (tier == :fleet) != fleet
 
                 context = Legion::Context.current_task_context.to_h.slice(*TASK_FIELDS)
+                choice = settings.fetch(:tool_choice)
+                unless [:auto, :none, 'auto', 'none'].include?(choice)
+                  raise Legion::Extensions::Llm::Plexus::InvalidSessionError, 'Plexus tool_choice must be auto or none'
+                end
+
+                restriction = Legion::Extensions::Llm::Plexus::Helpers::Inputs.tool_choice(value: session.metadata[:tool_choice])
+                choice = :none if restriction == :none
+
                 inference = Legion::LLM::Inference::Request.build(
                   messages:        request.fetch(:messages),
                   system:          request.fetch(:system),
@@ -69,7 +77,8 @@ module Legion
                     tier:     fleet ? :fleet : tier
                   }.compact,
                   generation:      { temperature: session.metadata.fetch(:temperature) },
-                  tools:           review ? [review_definition] : nil,
+                  tools:           review && choice.to_sym == :auto ? [review_definition] : nil,
+                  tool_choice:     { mode: choice.to_sym },
                   extra:           { debate: false },
                   metadata:        { incognito: false, plexus_session_id: session.id },
                   caller:          context.merge(requested_by: { type: :service, identity: 'legion:plexus' }),
@@ -167,9 +176,14 @@ module Legion
                 previous = EXECUTOR_CONTEXT.to_h { |key| [key, thread[key]] }
                 log.debug do
                   "[llm][plexus] action=inference session=#{session.id} seat=#{participant.id} " \
-                    "request_id=#{inference.id} conversation_id=#{inference.conversation_id}"
+                    "service_request_id=#{inference.id} service_conversation_id=#{inference.conversation_id}"
                 end
-                Legion::LLM::Inference::Executor.new(inference).call
+                executor = Legion::LLM::Inference::Executor.new(inference)
+                log.unknown do
+                  "action=gaia_llm_call source=lex-llm-plexus operation=participant api=chat mode=#{session.mode} " \
+                    "service_request_id=#{inference.id} service_conversation_id=#{inference.conversation_id} messages=#{inference.messages.size}"
+                end
+                executor.call
               ensure
                 previous&.each { |key, value| thread[key] = value }
               end

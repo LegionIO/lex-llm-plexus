@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.12.6] - 2026-12-24
+
+### Added
+- Accept `tool_choice: none` on Converse to disable native tools for that run and persisted turns. Omitted or `auto` preserves host policy.
+
+## [0.12.5] - 2026-12-23
+
+### Changed
+- Record each participant inference at ANY with the generated request ID and conversation ID. Selecting reviewers alone does not emit a model call marker.
+- Require `legion-llm` 0.16.86 or later for streamed progress and enforcement of disabled tools even when a provider returns an unsolicited tool call.
+- Require LegionIO 1.9.66 for runner registration, task lineage and persisted turn results. Exercise the matching framework extensions in CI.
+
+### Fixed
+- Submit broker entries through the host's execution policy when RBAC is loaded. A delivery cannot grant itself a caller identity or roles. Turn continuations retain their registered destinations.
+- Forward the host subscription callback through Ingress. A retried turn stays pending until the final attempt and a failed follow-up publication cannot replay a completed turn.
+
+### Added
+- Set `extensions.llm.plexus.tool_choice` to `none` to keep a discussion or review focused on the supplied evidence. Every seat uses the native no-tools mode. The default `auto` preserves existing tool behavior.
+
 ## [0.12.0] - 2026-12-20
 
 - Report live turns, comparison branches and nested reviews through the
